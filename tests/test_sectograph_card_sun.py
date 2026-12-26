@@ -188,6 +188,17 @@ def marker_angle(frame: rt.Frame, el: rt.Element) -> float:
     return geo.dial_angle(center, (cx, cy))
 
 
+def placed_angle(frame: rt.Frame, el: rt.Element) -> float:
+    """The dial angle an icon is placed at: that of its outermost rotated
+    element in the dial. An icon turned in place rotates further in, which
+    leaves its place alone. Without a CSS rotation, as ``marker_angle``."""
+    for node in reversed(_in_dial(el)):
+        rotation = css_rotation(frame, node)
+        if rotation is not None:
+            return rotation
+    return marker_angle(frame, el)
+
+
 _COLOR_PROPS = re.compile(
     r"^(color|fill|stroke|background(-.*)?|.*-color|opacity|fill-opacity|"
     r"stroke-opacity|filter|box-shadow|text-shadow|cursor|pointer-events|"

@@ -188,6 +188,15 @@ tests in `tests/` check these rules.
   The rim, the tick marks, the hour numerals and the rings all lie inward
   of it, and the red hour hand stops at the rim's outer edge, so it never
   covers an icon in the gutter.
+- **Which way up:** every icon in the gutter follows one rule. When the time
+  it marks is after 06:00 and before 18:00, it is turned a half turn in
+  place, so its top points toward the dial's center. At any other time, 06:00
+  and 18:00 included, its top points toward the edge. So an icon that sits
+  at its time is never upside down. A travel icon marks its leave time, or
+  00:00 when that is on the day before, and a merged one that of its earliest
+  trip. The time decides, not the place: an icon that moves past 06:00 or
+  18:00 to make room keeps the way up of its time. The turn changes neither
+  an icon's place nor its size.
 - **Markers:** the dial shows a sunrise marker and a sunset marker in the
   gutter, outside the rim, the numerals and the rings, so they cover no
   wedge and no numeral. Sunrise shows the
@@ -323,9 +332,8 @@ tests in `tests/` check these rules.
   A missing temperature, one that is not a number, or a °F reading too
   large to convert leaves the icon alone. The icon and the temperature
   sit side by side along the gutter, placed so that the point midway
-  between them is at the hour; on the lower half of the dial (after 06:00
-  and before 18:00) the pair is turned so the temperature does not read
-  upside down.
+  between them is at the hour. The pair turns as one (see "Which way up"
+  under [Sun](#sun)), so the temperature does not read upside down either.
 - **Beside other icons:** the edge icons lay out in a fixed order: the sun
   markers, the alarm icon, the travel icons, then the weather marks. A
   mark whose box (its icon and its temperature together) would overlap a

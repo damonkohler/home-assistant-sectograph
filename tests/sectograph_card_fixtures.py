@@ -38,8 +38,9 @@ true sunrise and sunset. The groups:
   px); an alarm exactly at a synthetic 07:30 sunrise (a tie); an alarm
   whose box lies about 15 px from the sunrise icon's (one obstacle), with a
   travel icon on the sun icon's side of that gap and, in another, one in
-  the gap itself; and an alarm about 18 px from it (two obstacles) with a
-  travel icon in the gap. Each names what its alarm icon must show
+  the gap itself; an alarm about 18 px from it (two obstacles) with a
+  travel icon in the gap; and an alarm and a trip that sun icons move
+  across 06:00 and 18:00. Each names what its alarm icon must show
   (``Alarm``). Their alarm entities are ``input_datetime.fixture_alarm``
   and ``input_boolean.fixture_alarm``;
 * ``WEATHER_FIXTURES``: a day of forecast hours across both ends of the
@@ -2723,6 +2724,28 @@ ALARM_TWO_OBSTACLES = _alarm_fixture(
     _shown(8, 13, one_obstacle=False),
     sensors=_TWO_GAP_TRIP,
 )
+# An icon's way up changes at 06:00 and 18:00, by its anchor. The sunrise a
+# minute before the alarm moves the alarm icon past 06:00, and the sunset a
+# minute before the trip leaves moves the travel icon past 18:00.
+_TURN_SUN = (at(5, 58), at(17, 57))
+ALARM_MOVED_OVER_THE_TURNS = _alarm_fixture(
+    "alarm_moved_over_the_turns",
+    "an alarm at 05:59 moved past 06:00 and a trip at 17:58 moved past "
+    "18:00, each by a sun icon",
+    "05:59:00",
+    _shown(5, 59, moves=True),
+    sensors=(
+        trip("al6", at(17, 58), mode="bicycle", duration="29 min",
+             name="Zita"),
+    ),
+    sky=sun_state(
+        "2031-02-12T04:58:00+00:00",
+        "2031-02-12T16:57:00+00:00",
+        omit=("next_dawn", "next_dusk"),
+    ),
+    sun=_TURN_SUN,
+    rim=Rim("switch", *_TURN_SUN),
+)  # fmt: skip
 ALARM_FIXTURES = (
     ALARM_MORNING,
     ALARM_MORNING_NARROW,
@@ -2735,6 +2758,7 @@ ALARM_FIXTURES = (
     ALARM_SUN_GAP,
     ALARM_SUN_GAP_MIDDLE,
     ALARM_TWO_OBSTACLES,
+    ALARM_MOVED_OVER_THE_TURNS,
 )
 
 # ---------------------------------------------------------------------------

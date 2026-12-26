@@ -2075,7 +2075,7 @@ def test_the_multi_line_fit_matches_the_closed_form_room(
 # The gutter
 # ---------------------------------------------------------------------------
 
-GUTTER_CHECKS = ["edge_icons", "gutter", "ticks"]
+GUTTER_CHECKS = ["edge_icons", "gutter", "ticks", "upright"]
 
 
 def test_the_module_checks_the_gutter_on_every_fixture() -> None:
@@ -2097,6 +2097,7 @@ def test_the_module_checks_the_gutter_on_every_fixture() -> None:
         source,
         flags=re.M,
     )
+    assert "\n    measureUpright(scene, fixture, g, measured);\n" in source
     for name, want in (
         ("RING_CHECKS", RING_CHECKS),
         ("SUN_RIM_CHECKS", SUN_RIM_CHECKS),
@@ -2320,6 +2321,26 @@ def test_box_radii_reads_how_far_a_box_reaches() -> None:
     ):
         assert reach["inner"] == pytest.approx(inner, abs=1e-9), name
         assert reach["outer"] == pytest.approx(outer, abs=1e-9), name
+
+
+def test_the_fixtures_anchor_each_edge_icon_on_both_halves(
+    options: dict[str, Any],
+) -> None:
+    """Each kind of icon is anchored after 06:00 and before 18:00, where it is
+    turned, on a 380 and on a 280 px dial, and outside that on a 380 px one."""
+    seen = set()
+    for fixture in options["fixtures"]:
+        expect, width = fixture["expect"], fixture.get("width")
+        at = [("sun", t) for t in (expect["sun"] or {}).values()]
+        if expect["alarm"] and expect["alarm"]["shown"]:
+            at.append(("alarm", expect["alarm"]["at"]))
+        seen |= {(k, "06:00" < t[11:16] < "18:00", width) for k, t in at}
+        for trip in (expect["travel"] or {"trips": []})["trips"]:
+            seen.add(("travel", 90 < trip["anchor"] < 270, width))
+    halves = ((True, None), (True, 280), (False, None))
+    assert seen >= {
+        (kind, *half) for kind in ("sun", "alarm", "travel") for half in halves
+    }
 
 
 # ---------------------------------------------------------------------------

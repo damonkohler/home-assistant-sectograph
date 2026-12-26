@@ -326,6 +326,16 @@
 // (by its nearest 3.75-degree step) paints only within the sky band
 // (BAND_SLACK_PX either side); on a coloured card each paints over it at
 // least 3:1 against every colour under its painted area (contrastOnRim).
+// `upright` (measureUpright), on every sun, alarm and travel icon shown:
+// the icon's painted pixels are compared with its @mdi/js path drawn into
+// its box with its top toward the dial's edge and toward its center
+// (topScore). The closer drawing is the one with its top toward the center
+// when the icon's anchor is after 06:00 and before 18:00, else the other.
+// The anchor is the sun time, the alarm's time or the earliest leave time a
+// travel icon stands for (00:00 when that is before the dial day), never
+// the place a sun icon moved the icon to. A turn is in place: every icon's
+// box stands square on its radius, and on one card all are one size and
+// one distance from the dial's center (BOX_SLACK_PX each).
 //
 // A travel icon in the gutter sits on no day/night colour, which
 // `cover_and_contrast` does not count as inconclusive.
@@ -469,7 +479,7 @@ export const RING_CHECKS = ["midnight_arrows", "overlaps", "overflow_marks", "ri
 export const SUN_RIM_CHECKS = ["sun_icons", "twilight_rim", "plain_rim", "rim_contrast"];
 export const TRAVEL_CHECKS = ["cover_and_contrast", "icons", "merges_and_moves", "details", "excluded"];
 export const LABEL_CHECKS = ["arc_reading", "radial_reading", "shown_text", "lines", "no_label", "centered"];
-export const GUTTER_CHECKS = ["edge_icons", "gutter", "ticks"];
+export const GUTTER_CHECKS = ["edge_icons", "gutter", "ticks", "upright"];
 export const ALARM_CHECKS = ["icon", "no_icon", "moves"];
 export const HAND_CHECKS = ["stops_at_gutter"];
 export const WEATHER_CHECKS = ["ticks", "stripes", "temperature", "precipitation", "no_value", "numerals"];
@@ -544,6 +554,11 @@ const GUTTER_ICON_CONTRAST = 3;
 const GUTTER_TICK_CONTRAST = 3;
 const BAND_EDGE_PX = 1.5;
 const BAND_SLACK_PX = 1;
+// How much closer (share of the icon's painted area) an icon must be to one
+// drawing than to the other for its top to be read, and how far it may be
+// from the closer one (see measureUpright).
+const TOP_MARGIN = 0.1;
+const TOP_MISMATCH_MAX = 0.35;
 const ALARM_ICON_MIN_PX = 12;
 const ALARM_CONTRAST = 3;
 const ALARM_ANGLE_TOLERANCE_DEG = 1.25;
@@ -1530,6 +1545,7 @@ async function runFixture(tag, fixture, defaultWidth, bands = new Map(), stripes
     await measureMarks(scene, fixture, mv, measured, () =>
       controlMarks(tag, fixture, width)
     );
+    measureUpright(scene, fixture, g, measured);
     temperatureOnly = Boolean(measured.marksTemperatureOnly);
     movedOnto = Boolean(measured.marksMovedOnto);
     await measureLabels(scene, fixture, l, measured, outcomes);
@@ -2237,7 +2253,7 @@ async function measureSunRim(scene, fixture, s, measured) {
         s.check("sun_icons", false, `inconclusive: the ${kind} marker paints nothing`);
         continue;
       }
-      icons.push({ kind, mask });
+      icons.push({ kind, mask, path });
       const want = angleOf(new Date(sun[kind]));
       const got = meanAngle(scene.grid, mask);
       s.check("sun_icons", angularDistance(got, want) <= SUN_ANGLE_TOLERANCE_DEG, `${kind} icon paints at ${got.toFixed(2)} deg, want ${want.toFixed(2)}`);
@@ -2767,6 +2783,96 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     if (hovered.length) press.push({ kind: "travel-icon", sample: hovered[0], trips: group, label: what(i) });
   }
 
+}
+
+// ---------------------------------------------------------------------------
+// The way an icon's top points
+// ---------------------------------------------------------------------------
+
+// How far *mask*'s image is from *path*'s icon drawn into *box* (iconBox),
+// *turn* radians from its top pointing toward the dial's edge: the difference
+// in painted area as a share of the icon's. The browser paints an <svg> laid
+// out at a fraction of a pixel on the nearest whole one, so the drawing is
+// tried up to half a pixel off the box too, and its closest one counts.
+function topScore(scene, mask, path, box, turn) {
+  const [cx, cy] = boxCenter(box).map((v) => v + scene.size / 2);
+  const outward = (pointAngle(boxCenter(box)) * Math.PI) / 180;
+  const side = iconBoxPx(path);
+  const shape = new Path2D(path.getAttribute("d"));
+  // The square around the icon, whatever its turn.
+  const [left, top] = [Math.floor(cx - side), Math.floor(cy - side)];
+  const extent = Math.ceil(2 * side) + 1;
+  const painted = Array.from({ length: extent * extent }, (_, i) => {
+    const [x, y] = [left + (i % extent), top + Math.floor(i / extent)];
+    const inside = x >= 0 && y >= 0 && x < scene.size && y < scene.size;
+    return inside ? mask.data[(y * scene.size + x) * 4 + 3] : 0;
+  });
+  const peak = Math.max(...painted);
+  const canvas = document.createElement("canvas");
+  canvas.width = extent;
+  canvas.height = extent;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const offBy = (along, out) => {
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, extent, extent);
+    ctx.translate(cx - left, cy - top);
+    ctx.rotate(outward);
+    ctx.translate(along, out);
+    ctx.rotate(turn);
+    ctx.scale(side / MDI_GRID_UNITS, side / MDI_GRID_UNITS);
+    ctx.translate(-MDI_GRID_UNITS / 2, -MDI_GRID_UNITS / 2);
+    ctx.fill(shape);
+    const drawn = ctx.getImageData(0, 0, extent, extent).data;
+    let off = 0;
+    let area = 0;
+    for (let i = 0; i < painted.length; i++) {
+      const want = drawn[i * 4 + 3] / 255;
+      off += Math.abs(painted[i] / peak - want);
+      area += want;
+    }
+    return off / area;
+  };
+  const slips = [-0.5, -0.25, 0, 0.25, 0.5];
+  return Math.min(...slips.flatMap((along) => slips.map((out) => offBy(along, out))));
+}
+
+// The `upright` checks on one fixture, from the icons and masks the sun,
+// alarm and travel checks read before.
+function measureUpright(scene, fixture, g, measured) {
+  const { sun, alarm } = fixture.expect;
+  const icons = measured.sunIcons.map((i) => ({ ...i, what: `the ${i.kind} icon`, anchor: angleOf(new Date(sun[i.kind])) }));
+  if (measured.alarm) icons.push({ ...measured.alarm, what: "the alarm icon", anchor: angleOf(new Date(alarm.at)) });
+  for (const i of measured.travelIcons || []) {
+    if (!i.named.length) continue;
+    const first = i.named.reduce((a, b) => (new Date(b.leave) < new Date(a.leave) ? b : a));
+    icons.push({ ...i, what: `the travel icon for [${clockList(i.named)}]`, anchor: first.anchor });
+  }
+  let one = null;
+  for (const { what, mask, path, anchor } of icons) {
+    const box = path && mask.count ? iconBox(scene, path) : null;
+    if (!box) {
+      g.check("upright", false, `inconclusive: ${what} has no icon to read`);
+      continue;
+    }
+    const edge = topScore(scene, mask, path, box, 0);
+    const center = topScore(scene, mask, path, box, Math.PI);
+    const want = anchor > 90 && anchor < 270 ? "center" : "edge";
+    const top = `the top of ${what}, anchored at ${anchor.toFixed(2)} deg (off by ${edge.toFixed(2)} toward the edge, ${center.toFixed(2)} toward the center)`;
+    const read = Math.min(edge, center) <= TOP_MISMATCH_MAX && Math.abs(edge - center) >= TOP_MARGIN;
+    g.check("upright", read, `inconclusive: cannot read ${top}`);
+    g.check("upright", (edge < center ? "edge" : "center") === want, `${top} should point toward the ${want}`);
+    const side = iconBoxPx(path);
+    const [x, y] = boxCenter(box);
+    const [ux, uy] = [0, 1].map((k) => (box[0][k] - box[3][k]) / side);
+    const at = { side, radius: Math.hypot(x, y) };
+    one = one || at;
+    const off = [x * uy - y * ux, at.side - one.side, at.radius - one.radius];
+    g.check(
+      "upright",
+      off.every((d) => Math.abs(d) <= BOX_SLACK_PX),
+      `the box of ${what} is off its radius, and off the first icon's size and distance from the center, by ${off.map((d) => d.toFixed(2)).join(", ")} px`
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3897,7 +4003,7 @@ async function measureAlarm(scene, fixture, a, measured, bandOf) {
       const g = separation(box, x.box);
       a.check("moves", g > -BOX_SLACK_PX, `the alarm icon's box overlaps the ${x.kind} icon's (${g.toFixed(2)} px)`);
     }
-    measured.alarm = { box, angle: center };
+    measured.alarm = { box, angle: center, mask, path: icon.path };
   }
 
   // Hovering shows "Wake-up alarm" and its time.

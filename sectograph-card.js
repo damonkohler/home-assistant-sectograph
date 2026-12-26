@@ -2583,6 +2583,19 @@ function gutterBox(size, start, end, depth, degrees) {
 const edgeIconBox = (size, px, degrees) =>
   gutterBox(size, -px / 2, px / 2, px, degrees);
 
+// Whether an edge icon is turned a half turn in place, so that its top
+// points toward the dial's center and it does not show upside down on the
+// lower half of the dial: when its `anchor` is after 06:00 and before
+// 18:00. Its anchor is the angle of the time it marks (for a travel icon,
+// see trips), which an icon moved off another one no longer sits at.
+const isTurned = (anchor) => anchor > 90 && anchor < 270;
+
+// The style that turns the glyph of an edge icon anchored at `anchor`. The
+// rotation of the element around the glyph is the icon's place, and the
+// turn is about the glyph's own center, so its box stays where it is.
+const turnStyle = (anchor) =>
+  isTurned(anchor) ? "transform: rotate(180deg)" : "";
+
 // The distance between a point and the segment with ends `p` and `q`.
 function segmentDistance([x, y], [px, py], [qx, qy]) {
   const [dx, dy] = [qx - px, qy - py];
@@ -2860,17 +2873,15 @@ function markReadout(hour, at, whole) {
 // `line`. The icon and the temperature sit side by side along the gutter,
 // `width` px in all, and the pair is `shift` px later round the dial than
 // centered on the radial at `angle`: then the mean of the icon's center
-// and the temperature's center, the mark's position, is at `angle`. On the
-// lower half of the dial (`turned`) the pair is turned half round in
-// place, so the temperature does not read upside down; the temperature
-// then comes first, and the shift is earlier.
+// and the temperature's center, the mark's position, is at `angle`. The
+// pair turns as one (see isTurned); in a turned pair the temperature comes
+// first, and the shift is earlier.
 function weatherMark(hour, widthOf) {
   const at = new Date(hour.start);
   const angle = angleOf(at);
   const whole = hour.whole;
   const text = whole === null ? null : `${wholeText(whole)}°`;
   const textWidth = text === null ? 0 : widthOf(text);
-  const turned = angle > 90 && angle < 270;
   const offset = text === null ? 0 : (textWidth - WEATHER_ICON_PX) / 4;
   const known = WEATHER_CONDITIONS.get(hour.condition);
   return {
@@ -2882,8 +2893,7 @@ function weatherMark(hour, widthOf) {
       text === null
         ? WEATHER_ICON_PX
         : WEATHER_ICON_PX + MARK_GAP_PX + textWidth,
-    shift: turned ? -offset : offset,
-    turned,
+    shift: isTurned(angle) ? -offset : offset,
   };
 }
 
@@ -3669,13 +3679,15 @@ class SectographCard extends LitElement {
       const { icon, name, path } = SUN_ICONS[kind];
       const minutes = String(at.getMinutes()).padStart(2, "0");
       const text = `${name} ${at.getHours()}:${minutes}`;
+      const angle = angleOf(at);
       return html`<div
         class="sun-marker"
         data-kind=${kind}
-        style="transform: rotate(${angleOf(at)}deg)"
+        style="transform: rotate(${angle}deg)"
       >
         <div
           class="sun-glyph"
+          style=${turnStyle(angle)}
           title=${text}
           @click=${() => this.select([text])}
         >
@@ -3763,12 +3775,12 @@ class SectographCard extends LitElement {
 
   // The wake-up alarm, when the card names both `alarm_time_entity` and
   // `alarm_switch_entity`, the switch's state is exactly `on` and the time
-  // entity holds a valid time (see alarmTimeOnDay): { angle, text }, its
-  // icon's angle at that time of day on the dial day, moved off a sun icon
-  // at the angles `suns` it would overlap (see placeAlarm), and its
-  // tooltip ("Wake-up alarm 6:30"). Null otherwise. Read on every render,
-  // so the icon follows either entity as soon as Home Assistant sets
-  // `hass`.
+  // entity holds a valid time (see alarmTimeOnDay): { anchor, angle, text },
+  // the angle of that time of day on the dial day, its icon's angle, moved
+  // off a sun icon at the angles `suns` it would overlap (see placeAlarm),
+  // and its tooltip ("Wake-up alarm 6:30"). Null otherwise. Read on every
+  // render, so the icon follows either entity as soon as Home Assistant
+  // sets `hass`.
   alarm(suns) {
     const timeEntity = this._config.alarm_time_entity;
     const switchEntity = this._config.alarm_switch_entity;
@@ -3779,8 +3791,10 @@ class SectographCard extends LitElement {
     const alarm = time ? alarmTimeOnDay(time.state, this.today) : null;
     if (!alarm) return null;
     const minutes = String(alarm.minutes).padStart(2, "0");
+    const anchor = angleOf(alarm.at);
     return {
-      angle: placeAlarm(angleOf(alarm.at), suns, this.dialSize()),
+      anchor,
+      angle: placeAlarm(anchor, suns, this.dialSize()),
       text: `${ALARM_ICON.name} ${alarm.hours}:${minutes}`,
     };
   }
@@ -3797,6 +3811,7 @@ class SectographCard extends LitElement {
     >
       <div
         class="alarm-glyph"
+        style=${turnStyle(alarm.anchor)}
         title=${alarm.text}
         @click=${() => this.select([alarm.text])}
       >
@@ -3812,9 +3827,10 @@ class SectographCard extends LitElement {
   // The travel icons in the gutter, each { trips, angle } in its final
   // place beside the sun and alarm icons (see layoutTravelIcons). Each
   // shows its trip's mode icon, or for a merged icon the mode its trips
-  // share (else the generic icon). Hovering over an icon lists its trips,
-  // and pressing it shows them below the dial; like the sun markers, the
-  // icons render after the rings.
+  // share (else the generic icon), turned by the anchor of its earliest
+  // trip, the first in `trips`. Hovering over an icon lists its trips, and
+  // pressing it shows them below the dial; like the sun markers, the icons
+  // render after the rings.
   travelIcons(placed) {
     return placed.map((icon) => {
       const name = sharedIcon(icon.trips);
@@ -3826,6 +3842,7 @@ class SectographCard extends LitElement {
       >
         <div
           class="travel-glyph"
+          style=${turnStyle(icon.trips[0].anchor)}
           title=${text}
           @click=${() => this.select(lines)}
         >
@@ -3868,9 +3885,7 @@ class SectographCard extends LitElement {
       >
         <div
           class="weather-glyph"
-          style="left: ${fixed(mark.shift)}px${mark.turned
-            ? "; transform: rotate(180deg)"
-            : ""}"
+          style="left: ${fixed(mark.shift)}px; ${turnStyle(mark.angle)}"
           title=${mark.line}
           @click=${() => this.select([mark.line])}
         >

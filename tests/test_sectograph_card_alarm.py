@@ -13,9 +13,9 @@ What is checked where:
 
 * here, offline, through the card's own module
   (``tests/sectograph_card_runtime.py``): which alarm icons render, their
-  angle (the DOM's rotation, as for the sun markers), their tooltips, the
-  absent cases, the updates, and the moves whose outcome holds for any
-  alarm icon from 12 to 16 px on a 380 px dial;
+  angle (their place's rotation, ``sun.placed_angle``), their tooltips,
+  the absent cases, the updates, and the moves whose outcome holds for
+  any alarm icon from 12 to 16 px on a 380 px dial;
 * by the browser fixture render (``tests/sectograph_fixture_render.mjs``,
   the ``alarm`` verdicts) on ``sectograph_card_fixtures.ALARM_FIXTURES``:
   the 12 px minimum, the gutter, the 3:1 contrast, the painted position,
@@ -119,7 +119,7 @@ def read_alarm_icons(frame: rt.Frame) -> list[AlarmIcon]:
         out.append(
             AlarmIcon(
                 el,
-                sun.marker_angle(frame, el),
+                sun.placed_angle(frame, el),
                 trips.tooltip_within(el, dial),
             )
         )
