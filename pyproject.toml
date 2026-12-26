@@ -1,0 +1,44 @@
+[project]
+name = "home-assistant-sectograph-tests"
+version = "0.0.0"
+description = "Tests of the Sectograph card for Home Assistant"
+requires-python = ">=3.14"
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "mypy>=1.18,<2",
+    "pytest>=9.0.3,<10",
+    "pytest-xdist>=3.6,<4",
+    "pyyaml>=6,<7",
+    "ruff>=0.15.18",
+    "types-pyyaml>=6,<7",
+]
+# Only for the browser check, tests/sectograph_fixture_render.py.
+render = ["playwright>=1.59,<2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+files = ["tests"]
+
+[[tool.mypy.overrides]]
+module = "playwright.*"
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 80
+src = [".", "tests"]
+target-version = "py313"
+
+[tool.ruff.lint]
+ignore = ["E501"]
+select = ["B", "E", "F", "I", "N", "PLE2502", "SIM", "UP", "W"]

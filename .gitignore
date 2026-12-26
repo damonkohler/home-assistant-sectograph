@@ -1,0 +1,32 @@
+# Configure .gitignore as an allowlist.
+*
+!*/
+!/.gitignore
+
+# The card and the library it loads. Only .js files the card loads may lie
+# in the repo root: the installer copies every one of them.
+!/sectograph-card.js
+!/lit-core-3.3.3.min.js
+
+# Documentation and the installer's file
+!/README.md
+!/CONTRIBUTING.md
+!/LICENSE
+!/THIRD_PARTY_NOTICES.md
+!/hacs.json
+!/docs/**/*.md
+!/docs/sectograph.png
+
+# GitHub's checks
+!/.github/workflows/*.yml
+
+# Tests and their tools
+!/tests/**/*.py
+!/tests/**/*.mjs
+!/pyproject.toml
+!/uv.lock
+!/.python-version
+
+# Tool folders
+/.venv/
+__pycache__/
