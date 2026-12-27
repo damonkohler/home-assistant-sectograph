@@ -1,12 +1,13 @@
 """Travel icons of the sectograph card (``custom:sectograph-card``).
 
-Each travel wedge gets a travel icon on the rim at its *anchor* (its leave
-time, or 00:00 when the leave time is before the dial day) showing the sensor's
-``travel_mode``; icons that overlap merge into one, and an icon that would
-overlap a sun icon moves away from it along the rim; hovering over an icon or
-an uncovered part of a travel wedge shows each trip's real leave time,
-``travel_duration``, mode and person; and a sensor that adds no wedge adds no
-icon.
+Each travel wedge gets a travel icon showing the sensor's ``travel_mode``. It
+sits in the wedge when that holds it (``test_sectograph_card_wedge_icons.py``),
+else in the gutter, as here, at its *anchor* (its leave time, or 00:00 when the
+leave time is before the dial day); there icons that overlap merge into one,
+and an icon that would overlap a sun icon moves away from it along the rim;
+hovering over an icon or an uncovered part of a travel wedge shows each trip's
+real leave time, ``travel_duration``, mode and person; and a sensor that adds
+no wedge adds no icon.
 
 What is checked where:
 
@@ -141,7 +142,9 @@ def describe(icons: Sequence[Icon]) -> str:
 
 
 def placement_failures(fixture: fx.Fixture) -> list[str]:
-    """On a card whose trips are far apart and clear of the sun icons: one icon per trip, naming that trip, at its anchor."""
+    """On a card whose trips are too short for their wedges, far apart and
+    clear of the sun icons: one icon per trip, naming that trip, at its
+    anchor."""
     frame = render_ok(fixture)
     icons = read_icons(frame)
     shown = fixture.shown_trips
@@ -164,16 +167,14 @@ def placement_failures(fixture: fx.Fixture) -> list[str]:
     return out
 
 
-# Trips far apart (90 minutes or more) and at least 45 minutes from either
-# sun icon, so no icon merges or moves.
+# Trips too short for their wedges to hold their icons, far apart (90 minutes
+# or more) and at least 45 minutes from either sun icon, so no icon merges or
+# moves.
 SEPARATE = [
     fx.TRAVEL_MODES,
     fx.TRAVEL_DETAILS,
     fx.TRAVEL_EXCLUDED,
     fx.TRAVEL_MIDNIGHT,
-    fx.TRAVEL_FROM_PREVIOUS_DAY,
-    fx.RIM_DAY,
-    fx.TRANSIT_OVERLAP,
 ]
 
 
@@ -186,21 +187,11 @@ SEPARATE = [
 def test_each_trip_shows_one_travel_icon_at_its_anchor(
     fixture: fx.Fixture,
 ) -> None:
-    """Every travel wedge that renders gets one travel icon, naming its trip,
-    within 5 minutes of its leave time, or at 00:00 when the leave time is
-    before the dial day; past and upcoming trips alike, a window crossing
-    midnight included."""
+    """Every travel wedge too short for its icon gets one in the gutter, naming
+    its trip, within 5 minutes of its leave time; past and upcoming trips
+    alike, a window crossing midnight included."""
     assert fixture.shown_trips, "the fixture shows no trip"
     assert placement_failures(fixture) == []
-
-
-def test_a_leave_time_before_the_dial_day_puts_the_icon_at_midnight() -> None:
-    """A window from 23:30 the day before puts its icon at 00:00, not at
-    23:30."""
-    frame = render_ok(fx.TRAVEL_FROM_PREVIOUS_DAY)
-    icons = read_icons(frame)
-    assert len(icons) == 1, describe(icons)
-    assert geo.angle_gap(icons[0].angle, 0.0) <= TOLERANCE_DEG, describe(icons)
 
 
 def _mode_id(trip: trips.Trip) -> str:
@@ -649,6 +640,8 @@ def test_the_travel_fixtures_cover_every_travel_case() -> None:
         "a sensor that adds no wedge",
         "a window crossing midnight",
         "a 280 px dial",
+        "icons in wedges over an active event's glow, a label, a bar, a "
+        "continuation arrow and a past event",
     } <= abouts
     modes = {t.mode for t in fx.TRAVEL_MODES.shown_trips}
     assert {"drive", "transit", "walk", "bicycle", "unknown"} <= modes

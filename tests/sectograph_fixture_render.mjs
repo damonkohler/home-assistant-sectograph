@@ -104,29 +104,41 @@
 //                         (TRAVEL_ICONS); its tooltip shows each trip's
 //                         leave time, duration, mode and person
 // On a fixture with `expect.travel` (its trips, in configuration order,
-// and the sensors that add no trip):
+// and the sensors that add no trip) a trip's `wedge` is the middle angle of
+// its wedge when its icon sits there, or null when it stays in the gutter
+// (sectograph_card_trips.wedge_places). An icon that names one trip with a
+// `wedge` is an in-wedge icon, any other a gutter icon.
 // `icons`: one icon names each trip (by its leave time in the icon's
-// tooltip), carries and draws one travel icon, has a box of at least
-// TRAVEL_ICON_MIN_PX and paints outside the hour numerals' radius; an
-// icon neither merged nor moved paints (mean angle) within 5 minutes of its
+// tooltip) and carries and draws one travel icon; a gutter icon has a
+// GUTTER_TRAVEL_ICON_PX box and paints outside the hour numerals' radius;
+// one neither merged nor moved paints (mean angle) within 5 minutes of its
 // anchor and shows its trip's mode icon.
-// `merges_and_moves`: they are simulated (travelLayout) with the
+// `in_wedge` (measureInWedge): the icon of each trip with a `wedge` has a
+// WEDGE_ICON_PX box where inWedgeIcon looks for it, 1 px inside the wedge's
+// outer edge as painted (BOX_SLACK_PX each), no event label paints there, and
+// BESIDE_ICON_PX outside each side of it the pointer is not on the icon.
+// Unless the trip is past, the whole dial is the dial without the icon's path
+// with that path painted over it (so nothing covers it), and its colour is at
+// least 3:1 against every pixel under it. (Whatever backs the icon is an
+// element of its own, not a stroke or a filter of that path.)
+// `merges_and_moves`: the gutter icons are simulated (travelLayout) with the
 // icon boxes as the page lays them out (each icon's 24-unit box, turned
 // with it; one travel icon's box is turned to every anchor), and each
 // simulated group must be one icon standing for exactly its trips, with
 // the shared mode's icon or the generic one, at the earliest trip's anchor
 // or, when moved, on the side away from the sun icon with its box 0 to
-// MOVE_GAP_MAX_PX from the sun icon's box. No two travel icon boxes, and
+// MOVE_GAP_MAX_PX from the sun icon's box. No two gutter icon boxes, and
 // no travel and sun icon box, overlap.
-// `cover_and_contrast`, on a colored rim: no icon shares painted area with
-// the numerals, an event wedge or label, a transit wedge, a sun icon or
+// `cover_and_contrast`, on a colored rim: no gutter icon shares painted area
+// with the numerals, an event wedge or label, a transit wedge, a sun icon or
 // another icon, and each is at least 3:1 against every rim colour under
 // its painted area in the joint render (contrastOnRim).
 // `details`: hovering over an icon shows the details of every trip of
-// its group; hovering over a travel wedge where no event wedge or "+N"
-// mark covers it shows the details of every trip whose wedge is under the
-// pointer; pressing either leaves those details visible as text. No
-// tooltip shows a blank or placeholder for a missing value.
+// its group and names no other trip; hovering over a travel wedge where no
+// event wedge, "+N" mark or in-wedge icon covers it shows the details of every
+// trip whose wedge is under the pointer; pressing either leaves those details
+// visible as text. No tooltip shows a blank or placeholder for a missing
+// value.
 // `excluded`: no icon names an excluded sensor's leave time.
 //
 // The labels (LABEL_CHECKS) are reported per fixture under `labels`, on
@@ -152,7 +164,8 @@
 //                 line box's height, its midpoint at the ring's middle
 //                 radius, lying (sampled every FIT_SAMPLE_PX) inside the
 //                 wedge's painted SVG geometry (isPointInFill), outside
-//                 every "+N" mark, continuation arrow and zero-duration
+//                 every in-wedge icon's box, every "+N" mark,
+//                 continuation arrow and zero-duration
 //                 bar, and between the ring's inner and outer radius (read
 //                 from the outlines of the ring's wedges and bars), at some
 //                 angle within the wedge (scanned every FIT_STEP_DEG).
@@ -278,8 +291,8 @@
 // orientation shows a label; a shown label paints something.
 // `no_label`: no label when the title is empty or neither orientation's
 // best text fits at all; hovering over and pressing such a wedge where no
-// "+N" mark covers it shows the full summary (pressing a blank title shows
-// nothing to look for and is skipped).
+// "+N" mark or in-wedge icon covers it shows the full summary (pressing a
+// blank title shows nothing to look for and is skipped).
 // `centered`: a radial label's visible text midpoint along its axis (its
 // start read from its first painted glyph, plus half its laid-out width),
 // and an arc label's circle, within CENTER_TOLERANCE_PX of the ring's
@@ -308,7 +321,7 @@
 //                 valid `sun.sun` and no `weather_entity` (controlCard,
 //                 controlBand, once per width).
 //   gutter        the dial from the sky band's outer radius to its edge.
-// `edge_icons`, on every sun marker and travel icon shown: its 24-unit
+// `edge_icons`, on every sun marker and gutter travel icon shown: its 24-unit
 // icon box is at least 12 px and lies wholly in the gutter (no corner past
 // the dial's edge, no point nearer the center than the sky band's outer
 // radius, BOX_SLACK_PX either way); it paints nothing on the sky band or
@@ -332,10 +345,11 @@
 // (topScore). The closer drawing is the one with its top toward the center
 // when the icon's anchor is after 06:00 and before 18:00, else the other.
 // The anchor is the sun time, the alarm's time or the earliest leave time a
-// travel icon stands for (00:00 when that is before the dial day), never
-// the place a sun icon moved the icon to. A turn is in place: every icon's
-// box stands square on its radius, and on one card all are one size and
-// one distance from the dial's center (BOX_SLACK_PX each).
+// gutter travel icon stands for (00:00 when that is before the dial day),
+// never the place a sun icon moved the icon to; for an in-wedge icon it is
+// the middle angle of its wedge. A turn is in place: every icon's box stands
+// square on its radius, and on one card all edge icons are one size and one
+// distance from the dial's center (BOX_SLACK_PX each).
 //
 // A travel icon in the gutter sits on no day/night colour, which
 // `cover_and_contrast` does not count as inconclusive.
@@ -477,7 +491,7 @@
 
 export const RING_CHECKS = ["midnight_arrows", "overlaps", "overflow_marks", "ring_band", "wedges", "sun_markers"];
 export const SUN_RIM_CHECKS = ["sun_icons", "twilight_rim", "plain_rim", "rim_contrast"];
-export const TRAVEL_CHECKS = ["cover_and_contrast", "icons", "merges_and_moves", "details", "excluded"];
+export const TRAVEL_CHECKS = ["cover_and_contrast", "icons", "in_wedge", "merges_and_moves", "details", "excluded"];
 export const LABEL_CHECKS = ["arc_reading", "radial_reading", "shown_text", "lines", "no_label", "centered"];
 export const GUTTER_CHECKS = ["edge_icons", "gutter", "ticks", "upright"];
 export const ALARM_CHECKS = ["icon", "no_icon", "moves"];
@@ -514,7 +528,15 @@ const DAY_NIGHT_CONTRAST = 1.5;
 const RIM_ICON_CONTRAST = 3;
 const TICK_STEP_DEG = 3.75;
 const DIAL_DARK = [37, 37, 38];
-const TRAVEL_ICON_MIN_PX = 12;
+const GUTTER_TRAVEL_ICON_PX = 14;
+const WEDGE_ICON_PX = 12;
+// The middle of an in-wedge icon's box lies this far inside the dial's edge:
+// 64 px to the ring band, 1 px, and half the box.
+const WEDGE_ICON_INSET_PX = 71;
+const WEDGE_ICON_CONTRAST = 3;
+// Chrome's hit test of a turned box reaches a good pixel past its sides.
+const BESIDE_ICON_PX = 3;
+const ON_TOP_CHANNEL = 12;
 const TRAVEL_ANGLE_TOLERANCE_DEG = 1.25;
 const MOVE_GAP_MAX_PX = 1;
 const BOX_SLACK_PX = 0.25;
@@ -1630,7 +1652,9 @@ async function measure(scene, fixture, v) {
   for (const el of inv.marks) {
     marks.push({ el, mask: await scene.renderOne(el, "tree"), tooltip: tooltipOf(el) || "" });
   }
-  const markUnion = union(marks.map((m) => m.mask), length);
+  // What takes the pointer over a wedge: the "+N" marks and the boxes of
+  // the icons that sit in their wedges.
+  const onTop = union([...marks.map((m) => m.mask), wedgeIconMask(scene, fixture)], length);
   const badges = inv.badges.length
     ? await scene.render(new Map(inv.badges.map((e) => [e, "tree"])))
     : union([], length);
@@ -1868,8 +1892,8 @@ async function measure(scene, fixture, v) {
       v.check("wedges", w.mask.count > 0, `inconclusive: ${w.summary} paints nothing`);
     }
     const hovered = [
-      ...scene.samples(w.mask, markUnion, HOVER_SAMPLES),
-      ...scene.samples(w.mask, markUnion, HOVER_SAMPLES / 2, badges),
+      ...scene.samples(w.mask, onTop, HOVER_SAMPLES),
+      ...scene.samples(w.mask, onTop, HOVER_SAMPLES / 2, badges),
     ];
     for (const i of hovered) {
       const { x, y } = scene.screenPoint(i);
@@ -2495,6 +2519,23 @@ function travelIconPath(icon, name) {
   return null;
 }
 
+// Whether *point*, relative to the dial's center, lies in the box one of
+// *fixture*'s in-wedge icons must have on a dial *size* across.
+function inWedgeIcon(size, fixture, point) {
+  const trips = fixture.expect.travel ? fixture.expect.travel.trips : [];
+  return trips.some(({ wedge }) => {
+    if (wedge === null) return false;
+    const [[x, y]] = turnBox([point], -wedge);
+    return Math.max(Math.abs(x), Math.abs(y + size / 2 - WEDGE_ICON_INSET_PX)) <= WEDGE_ICON_PX / 2;
+  });
+}
+
+// The grid entries in those boxes, as a mask.
+function wedgeIconMask({ grid, size }, fixture) {
+  const at = (p) => [(p % size) + 0.5 - size / 2, Math.floor(p / size) + 0.5 - size / 2];
+  return { flags: Uint8Array.from(grid.pixels, (p) => Number(inWedgeIcon(size, fixture, at(p)))) };
+}
+
 function subtreeTooltips(el) {
   return [el, ...el.querySelectorAll("*")]
     .map(tooltipOf)
@@ -2578,9 +2619,11 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     const path = names.length === 1 ? travelIconPath(el, names[0]) : null;
     const tip = subtreeTooltips(el);
     const named = trips.filter((x) => clocksIn(tip).has(x.leave_clock));
-    const mask = await scene.renderOne(el, "tree");
+    const inWedge = named.length === 1 && named[0].wedge !== null;
+    // An in-wedge icon may have a backing, so its path is read alone.
+    const mask = await scene.renderOne((inWedge && path) || el, "tree");
     const box = path ? iconBox(scene, path) : null;
-    icons.push({ el, names, path, tip, named, mask, box, angle: mask.count ? meanAngle(grid, mask) : NaN });
+    icons.push({ el, names, path, tip, named, inWedge, mask, box, angle: mask.count ? meanAngle(grid, mask) : NaN });
   }
   measured.travelIcons = icons;
   const what = (i) => `icon ${i.names.join("/") || "?"} for [${clockList(i.named)}]`;
@@ -2594,11 +2637,11 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     const hit = icons.find((i) => clocksIn(i.tip).has(e.leave_clock));
     t.check("excluded", !hit, `an icon names the excluded sensor ${e.entity} (${e.leave_clock})`);
   }
-  // Hovering over a travel wedge where no event wedge or "+N" mark covers it
-  // shows every trip whose wedge is under the pointer.
+  // Hovering over a travel wedge where no event wedge, "+N" mark or in-wedge
+  // icon covers it shows every trip whose wedge is under the pointer.
   t.check("details", transit.length === trips.length, `${transit.length} travel wedges for ${trips.length} trips`);
   if (transit.length === trips.length) {
-    const cover = union([...shown.map((w) => w.mask), ...marks.map((m) => m.mask)], length);
+    const cover = union([...[...shown, ...marks].map((w) => w.mask), wedgeIconMask(scene, fixture)], length);
     for (const [k, tr] of transit.entries()) {
       const points = scene.samples(tr.mask, cover, HOVER_SAMPLES);
       for (const p of points) {
@@ -2616,6 +2659,7 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     }
   }
 
+  await measureInWedge(scene, fixture, t, measured, icons);
   if (!icons.length) {
     if (trips.length) {
       t.check("merges_and_moves", false, "inconclusive: no travel icon to lay out");
@@ -2626,19 +2670,24 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     return;
   }
 
-  // The icon, its 12 px box, the rim.
+  // The icon, a gutter icon's 14 px box, the rim.
   let rNumeral = 0;
   for (let i = 0; i < length; i++) if (numerals.flags[i]) rNumeral = Math.max(rNumeral, grid.radius[i]);
   for (const i of icons) {
     t.check("icons", i.names.length === 1, `an icon carries and draws ${i.names.length} travel icons (tooltip ${JSON.stringify(i.tip)})`);
-    if (i.path) {
+    if (i.path && !i.inWedge) {
       const px = iconBoxPx(i.path);
-      t.check("icons", px >= TRAVEL_ICON_MIN_PX, `${what(i)}: box ${px.toFixed(1)} px`);
+      t.check(
+        "icons",
+        Math.abs(px - GUTTER_TRAVEL_ICON_PX) <= BOX_SLACK_PX,
+        `${what(i)}: box ${px.toFixed(1)} px in the gutter, want ${GUTTER_TRAVEL_ICON_PX}`
+      );
     }
     if (!i.mask.count) {
       t.check("icons", false, `inconclusive: ${what(i)} paints nothing`);
       continue;
     }
+    if (i.inWedge) continue;
     let inward = 0;
     for (let k = 0; k < length; k++) if (i.mask.flags[k] && grid.radius[k] < rNumeral) inward++;
     t.check("icons", inward <= COVER_TOLERANCE_PX, `${what(i)}: ${inward} px inside the numerals' radius ${rNumeral.toFixed(1)}`);
@@ -2653,15 +2702,19 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     const box = path && iconBox(scene, path);
     if (box) sunBoxes.push({ kind, angle: angleOf(new Date(sun[kind])), box });
   }
-  const boxed = icons.filter((i) => i.box);
-  if (!boxed.length) {
+  // Only the gutter icons are laid out and merged.
+  const gutter = icons.filter((i) => !i.inWedge);
+  const gutterTrips = trips.filter((x) => x.wedge === null);
+  const boxed = gutter.filter((i) => i.box);
+  const sized = gutterTrips.length ? boxed : icons.filter((i) => i.box);
+  if (!sized.length) {
     t.check("merges_and_moves", false, "inconclusive: no travel icon box to lay out with");
     return;
   }
   const area = (b) => Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1]) * Math.hypot(b[3][0] - b[0][0], b[3][1] - b[0][1]);
-  const smallest = boxed.reduce((a, b) => (area(b.box) < area(a.box) ? b : a));
+  const smallest = sized.reduce((a, b) => (area(b.box) < area(a.box) ? b : a));
   const template = { box: smallest.box, at: pointAngle(boxCenter(smallest.box)) };
-  const keyed = trips.map((x) => ({ ...x, key: x.leave_clock, leave: new Date(x.leave).getTime() }));
+  const keyed = gutterTrips.map((x) => ({ ...x, key: x.leave_clock, leave: new Date(x.leave).getTime() }));
   // With an alarm icon shown, sun and alarm icons are obstacles
   // (edgeLayout), and the layout's verdicts count for the alarm's `moves`
   // too.
@@ -2687,15 +2740,15 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
   const layout = alarm ? edgeLayout(keyed, fixed, template) : travelLayout(keyed, sunBoxes, template);
   both(
     "merges_and_moves",
-    layout.length === icons.length,
-    `${icons.length} icons, want ${layout.length}: [${layout.map((g) => `[${clockList(g.trips)}]`).join(" ")}]`
+    layout.length === gutter.length,
+    `${gutter.length} icons in the gutter, want ${layout.length}: [${layout.map((g) => `[${clockList(g.trips)}]`).join(" ")}]`
   );
   for (const g of layout) {
     const crit = g.trips.length > 1 || g.moved ? "merges_and_moves" : "icons";
     const want = g.trips.map((x) => x.leave_clock).sort().join(", ");
-    const icon = icons.find((i) => clockList(i.named) === want);
+    const icon = gutter.find((i) => clockList(i.named) === want);
     if (!icon) {
-      both(crit, false, `no icon stands for exactly [${want}] (icons: ${icons.map((i) => `[${clockList(i.named)}]`).join(" ")})`);
+      both(crit, false, `no icon stands for exactly [${want}] (gutter icons: ${gutter.map((i) => `[${clockList(i.named)}]`).join(" ")})`);
       continue;
     }
     icon.group = g;
@@ -2734,7 +2787,7 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
   // No cover, and 3:1 against every rim colour under it.
   const rim = measured.rim;
   if (rim && rim.colored) {
-    for (const i of icons) {
+    for (const i of gutter) {
       const n = shared(i.mask, numerals);
       t.check("cover_and_contrast", n <= COVER_TOLERANCE_PX, `${what(i)} covers the numerals (${n} px)`);
       for (const w of shown) {
@@ -2757,18 +2810,18 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
         t.check("cover_and_contrast", m <= COVER_TOLERANCE_PX, `${what(i)} covers ${what(o)} (${m} px)`);
       }
     }
-    // An icon on a rim colour keeps 3:1 against it. An icon sits in the
+    // An icon on a rim colour keeps 3:1 against it. These icons sit in the
     // gutter, on no rim colour at all, so lying on none is not
     // inconclusive: the gutter's `edge_icons` judges the icon against the
     // gutter (measureGutter).
     const joint = await rimRenderShowing(scene, ".travel-icon");
-    for (const i of icons) {
+    for (const i of gutter) {
       if (!i.mask.count) continue;
       contrastOnRim(scene, i.mask, joint, rim.renders, () => 0, () => what(i), t);
     }
   }
 
-  // Hovering over an icon shows every trip it stands for.
+  // Hovering over an icon shows every trip it stands for, and no other.
   for (const i of icons) {
     const group = i.group ? i.group.trips : i.named;
     const hovered = scene.samples(i.mask, null, HOVER_SAMPLES);
@@ -2777,12 +2830,75 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
       const { x, y } = scene.screenPoint(k);
       const top = scene.mounted.root.elementsFromPoint(x, y)[0];
       const tip = top ? tooltipAt(top) || "" : "";
-      const bad = [...group.flatMap((x2) => detailFailures(tip, x2)), ...blankFailures(tip)];
+      const bad = [...iconFailures(tip, group, trips), ...blankFailures(tip)];
       t.check("details", bad.length === 0, `hover on ${what(i)} at ${x},${y} shows ${JSON.stringify(tip)}: ${bad.join("; ")}`);
     }
     if (hovered.length) press.push({ kind: "travel-icon", sample: hovered[0], trips: group, label: what(i) });
   }
 
+}
+
+// Why *text* is not what an icon of the trips *group* shows: the details of
+// each, and none of the other *trips*.
+function iconFailures(text, group, trips) {
+  const others = trips.filter((x) => !group.some((g) => g.leave_clock === x.leave_clock));
+  return [
+    ...group.flatMap((x) => detailFailures(text, x)),
+    ...others.filter((x) => clocksIn(text).has(x.leave_clock)).map((x) => `also names the trip leaving ${x.leave_clock}`),
+  ];
+}
+
+// The `in_wedge` checks on one fixture (see the header).
+async function measureInWedge(scene, fixture, t, { shown, transit }, icons) {
+  const { grid, size } = scene;
+  const { dial, root } = scene.mounted;
+  const { trips } = fixture.expect.travel;
+  const placed = trips.filter((x) => x.wedge !== null);
+  if (!placed.length) return;
+  const boxes = wedgeIconMask(scene, fixture);
+  for (const w of shown) {
+    const n = shared(boxes, w.label);
+    t.check("in_wedge", n <= COVER_TOLERANCE_PX, `the label of ${w.summary} paints ${n} px in the box of an icon`);
+  }
+  const full = await scene.render(new Map([[dial, "tree"]]));
+  const rect = dial.getBoundingClientRect();
+  for (const trip of placed) {
+    const say = (ok, detail) => t.check("in_wedge", ok, `the icon of the trip leaving ${trip.leave_clock}: ${detail}`);
+    const icon = icons.find((i) => i.inWedge && i.named[0] === trip && i.box);
+    if (!icon) {
+      say(false, "inconclusive: none that names it alone draws a travel icon");
+      continue;
+    }
+    const middle = WEDGE_ICON_INSET_PX - size / 2;
+    const [[x, y]] = turnBox([boxCenter(icon.box)], -trip.wedge);
+    const off = [iconBoxPx(icon.path) - WEDGE_ICON_PX, x, y - middle];
+    say(off.every((d) => Math.abs(d) <= BOX_SLACK_PX), `its box is off in size, along the ring and inward by ${off.map((d) => d.toFixed(2)).join(", ")} px`);
+    const wedge = transit[trips.indexOf(trip)];
+    if (wedge) {
+      const [, outer] = outlineRadii(paintedGeometry(wedge.el), [rect.left + size / 2, rect.top + size / 2]);
+      const inset = outer - Math.hypot(...boxCenter(icon.box)) - iconBoxPx(icon.path) / 2;
+      say(Math.abs(inset - 1) <= BOX_SLACK_PX, `its outer side is ${inset.toFixed(2)} px inside the wedge's outer edge, want 1`);
+    } else {
+      say(false, "inconclusive: no travel wedge to read the outer edge of");
+    }
+    const reach = WEDGE_ICON_PX / 2 + BESIDE_ICON_PX;
+    for (const [dx, dy] of [[0, -reach], [reach, 0], [0, reach], [-reach, 0]]) {
+      const [[px, py]] = turnBox([[dx, middle + dy]], trip.wedge);
+      const top = root.elementsFromPoint(rect.left + size / 2 + px, rect.top + size / 2 + py)[0];
+      say(!icon.el.contains(top), `takes the pointer ${BESIDE_ICON_PX} px outside its box, at ${dx},${dy} from its middle`);
+    }
+    if (trip.past) continue;
+    const under = await scene.render(new Map([[dial, "tree"], [icon.path, "hide"]]));
+    let covered = 0;
+    for (const [i, p] of grid.pixels.entries()) {
+      if (!icon.mask.flags[i]) continue;
+      const alone = over(rgbaAt(icon.mask.data, p), rgbaAt(under.data, p));
+      if (gap(alone, rgbaAt(full.data, p)) > ON_TOP_CHANNEL) covered += 1;
+    }
+    say(covered <= COVER_TOLERANCE_PX, `${covered} of its ${icon.mask.count} px are not on top`);
+    const { color, low, worst } = contrastAgainst(grid, icon.mask, full, under);
+    say(low >= WEDGE_ICON_CONTRAST, `${hex(color)} on ${hex(worst)}: ${low.toFixed(2)}:1`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2845,10 +2961,10 @@ function measureUpright(scene, fixture, g, measured) {
   for (const i of measured.travelIcons || []) {
     if (!i.named.length) continue;
     const first = i.named.reduce((a, b) => (new Date(b.leave) < new Date(a.leave) ? b : a));
-    icons.push({ ...i, what: `the travel icon for [${clockList(i.named)}]`, anchor: first.anchor });
+    icons.push({ ...i, what: `the travel icon for [${clockList(i.named)}]`, anchor: i.inWedge ? first.wedge : first.anchor });
   }
   let one = null;
-  for (const { what, mask, path, anchor } of icons) {
+  for (const { what, mask, path, anchor, inWedge = false } of icons) {
     const box = path && mask.count ? iconBox(scene, path) : null;
     if (!box) {
       g.check("upright", false, `inconclusive: ${what} has no icon to read`);
@@ -2865,8 +2981,9 @@ function measureUpright(scene, fixture, g, measured) {
     const [x, y] = boxCenter(box);
     const [ux, uy] = [0, 1].map((k) => (box[0][k] - box[3][k]) / side);
     const at = { side, radius: Math.hypot(x, y) };
-    one = one || at;
-    const off = [x * uy - y * ux, at.side - one.side, at.radius - one.radius];
+    // `in_wedge` checks an in-wedge icon's size and distance.
+    const first = inWedge ? at : (one = one || at);
+    const off = [x * uy - y * ux, at.side - first.side, at.radius - first.radius];
     g.check(
       "upright",
       off.every((d) => Math.abs(d) <= BOX_SLACK_PX),
@@ -3146,7 +3263,7 @@ async function measureGutter(scene, fixture, g, measured, bandOf) {
     }
   }
 
-  // Every sun and travel icon in the gutter.
+  // Every sun icon, and every travel icon that belongs there, in the gutter.
   const icons = [];
   for (const el of inv.sun) {
     const kind = el.getAttribute("data-kind");
@@ -3160,6 +3277,7 @@ async function measureGutter(scene, fixture, g, measured, bandOf) {
   }
   for (const el of inv.travel) {
     const known = (measured.travelIcons || []).find((x) => x.el === el);
+    if (known && known.inWedge) continue;
     const names = known ? known.names : Object.keys(TRAVEL_ICONS).filter((n) => travelIconPath(el, n));
     const path = known ? known.path : names.length === 1 ? travelIconPath(el, names[0]) : null;
     const tip = known ? known.tip : subtreeTooltips(el);
@@ -3640,7 +3758,8 @@ async function measureWeather(scene, fixture, wv, measured, controlOf, cache, wi
 }
 
 // Pressing a travel icon or an uncovered part of a travel wedge leaves each
-// trip's details visible as text in the card.
+// trip's details visible as text in the card, and an icon's press no other
+// trip's.
 async function pressTravel(tag, fixture, width, t, plan) {
   for (const target of plan) {
     const mounted = await mount(tag, fixture, width);
@@ -3664,7 +3783,9 @@ async function pressTravel(tag, fixture, width, t, plan) {
       if (mounted.el.updateComplete) await mounted.el.updateComplete;
       await tick();
       const texts = visibleText(mounted.root).join("\n");
-      const bad = target.trips.flatMap((x2) => detailFailures(texts, x2));
+      // A wedge also lists the trips whose windows meet it.
+      const trips = target.kind === "travel-icon" ? fixture.expect.travel.trips : [];
+      const bad = iconFailures(texts, target.trips, trips);
       t.check("details", bad.length === 0, `press on ${target.label} leaves ${bad.join("; ")} (visible: ${JSON.stringify(texts.slice(0, 200))})`);
     } finally {
       if (scene) scene.cleanup();
@@ -4612,6 +4733,14 @@ function eventOnTopShare(grid, eventMask, transitMask, joint) {
   return total ? eventTop / total : 1;
 }
 
+// What takes a press over an event wedge: the "+N" marks and the boxes of
+// the in-wedge icons.
+async function coversOf(scene, fixture, inv) {
+  const masks = [wedgeIconMask(scene, fixture)];
+  for (const m of inv.marks) masks.push(await scene.renderOne(m, "tree"));
+  return union(masks, scene.grid.pixels.length);
+}
+
 // Pressing a wedge or mark leaves its summaries visible as unclipped text;
 // pressing a sun marker (`sun_icons`, verdicts in *s*) leaves its name and
 // time visible together in one text.
@@ -4656,18 +4785,13 @@ async function pressChecks(tag, fixture, width, v, s) {
       }
       const mask = await (target.kind === "wedge" ? scene.render(wedgeMarks({ el, markers: [...el.querySelectorAll(".continues")] })) : scene.renderOne(el, "tree"));
       // `wedges` asks for the summary on a press within the part of the
-      // wedge that no "+N" mark covers (a press on a mark lists the mark's
-      // events instead), so a wedge's press point keeps clear of the marks,
-      // as pressLabels' does.
-      let exclude = null;
-      if (target.kind === "wedge" && inv.marks.length > 0) {
-        const marks = [];
-        for (const m of inv.marks) marks.push(await scene.renderOne(m, "tree"));
-        exclude = union(marks, scene.grid.pixels.length);
-      }
+      // wedge that no "+N" mark or in-wedge icon covers (a press on a mark
+      // lists the mark's events instead, one on an icon its trip), so a
+      // wedge's press point keeps clear of both, as pressLabels' does.
+      const exclude = target.kind === "wedge" ? await coversOf(scene, fixture, inv) : null;
       const [i] = scene.samples(mask, exclude, 1);
       if (i === undefined) {
-        verdicts.check(target.check, false, `press: ${target.summaries[0]} paints nothing${exclude ? ' that no "+N" mark covers' : ""}`);
+        verdicts.check(target.check, false, `press: ${target.summaries[0]} paints nothing${exclude ? ' that no "+N" mark or in-wedge icon covers' : ""}`);
         continue;
       }
       const { x, y } = scene.screenPoint(i);
@@ -5870,7 +5994,7 @@ async function measureLabels(scene, fixture, l, measured, outcomes) {
   const expectLabels = fixture.expect.labels || {};
   const expectOrientations = fixture.expect.orientations || {};
   const length = scene.grid.pixels.length;
-  const markUnion = union(marks.map((m) => m.mask), length);
+  const onTop = union([...marks.map((m) => m.mask), wedgeIconMask(scene, fixture)], length);
   measured.hiddenLabels = [];
 
   // Rings, from the outlines of their wedges and bars.
@@ -5934,7 +6058,10 @@ async function measureLabels(scene, fixture, l, measured, outcomes) {
         ...w.markers.flatMap((m) => [m, ...m.querySelectorAll("*")]).filter((e) => e instanceof SVGGeometryElement),
       ]);
       // Fit is judged in screen pixels.
-      const area = (x, y) => insideAny(painted, x, y) && !insideAny(exclusions, x, y);
+      const area = (x, y) =>
+        insideAny(painted, x, y) &&
+        !insideAny(exclusions, x, y) &&
+        !inWedgeIcon(scene.size, fixture, [x - cScreen[0], y - cScreen[1]]);
       const [a0, a1] = w.span;
       const scan = [a0 - 0.5, (a1 > a0 ? a1 : a0) + 0.5];
 
@@ -6031,8 +6158,9 @@ async function measureLabels(scene, fixture, l, measured, outcomes) {
           l.check("shown_text", best === 0, `${name} hides its label although its best text shows ${best} characters (radial ${radial.sure}, arc ${arc.sure})`);
           if (choice === "hidden") l.check("no_label", true, "");
         }
-        // Hovering over the wedge where no "+N" mark covers it.
-        for (const i of scene.samples(w.mask, markUnion, HOVER_SAMPLES)) {
+        // Hovering over the wedge where no "+N" mark or in-wedge icon
+        // covers it.
+        for (const i of scene.samples(w.mask, onTop, HOVER_SAMPLES)) {
           const { x, y } = scene.screenPoint(i);
           const top = scene.mounted.root.elementsFromPoint(x, y)[0];
           const tip = top ? tooltipAt(top) : null;
@@ -6207,11 +6335,9 @@ async function pressLabels(tag, fixture, width, l, hidden) {
         continue;
       }
       const mask = await scene.render(wedgeMarks({ el, markers: [...el.querySelectorAll(".continues")] }));
-      const marks = [];
-      for (const m of inv.marks) marks.push(await scene.renderOne(m, "tree"));
-      const [i] = scene.samples(mask, union(marks, scene.grid.pixels.length), 1);
+      const [i] = scene.samples(mask, await coversOf(scene, fixture, inv), 1);
       if (i === undefined) {
-        l.check("no_label", false, `press: ${JSON.stringify(summary)} paints nothing that no "+N" mark covers`);
+        l.check("no_label", false, `press: ${JSON.stringify(summary)} paints nothing that no "+N" mark or in-wedge icon covers`);
         continue;
       }
       const { x, y } = scene.screenPoint(i);

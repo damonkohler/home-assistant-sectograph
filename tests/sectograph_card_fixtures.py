@@ -50,7 +50,8 @@ true sunrise and sunset. The groups:
   unavailable entity) and both daylight-saving change days. Each names
   ``weather.fixture_forecast`` and what its stripes must show
   (``WeatherCard``, ``dial_hours``);
-* ``MARK_FIXTURES``: the weather marks beside each other edge icon.
+* ``MARK_FIXTURES``: the weather marks beside each other edge icon, and
+  beside travel icons in their wedges, which leave the gutter to them.
 """
 
 from __future__ import annotations
@@ -532,8 +533,9 @@ class Fixture:
         return trips.trips_of(self.transit_entries, self.states, DAY)
 
     def travel_payload(self) -> dict[str, Any] | None:
-        """The travel icons' expectation: each trip, and each configured
-        sensor that adds none. ``None`` for a card with no
+        """The travel icons' expectation: each trip, the angle its icon sits
+        at in its wedge (``None``: in the gutter) and whether it is past, and
+        each configured sensor that adds none. ``None`` for a card with no
         ``transit_entities``."""
         if not self.transit_entities:
             return None
@@ -553,8 +555,15 @@ class Fixture:
                     else trips.clock(leave),
                 }
             )
+        places = trips.wedge_places(
+            self.shown_trips, self.width or trips.DIAL_PX
+        )
+        now = datetime.fromisoformat(self.now)
         return {
-            "trips": [t.payload() for t in self.shown_trips],
+            "trips": [
+                {**t.payload(), "wedge": place, "past": t.start < now}
+                for t, place in zip(self.shown_trips, places, strict=True)
+            ],
             "excluded": excluded,
         }
 
@@ -1337,9 +1346,11 @@ RIM_FIXTURES = (
 # both sun icons, beside leave-time sensors built as Home Assistant shows them
 # (``sectograph_card_trips.trip_state``). Their entries in ``transit_entities``
 # name invented people, and the entity ids and friendly names never do, so a
-# name read from either fails. Within a card every leave time is a distinct minute, and no window
-# start or event time repeats one, so a tooltip's times name its trips
-# unambiguously. A window runs 25 minutes unless a row says otherwise.
+# name read from either fails. Within a card every leave time is a distinct
+# minute, and no window start or event time repeats one, so a tooltip's times
+# name its trips unambiguously. A window runs 25 minutes unless a row says
+# otherwise: too short for its wedge to hold the icon, which stays in the
+# gutter.
 TRIP_MINUTES = 25
 _TRAVEL_EVENTS = one(
     "calendar.fixture_travel",
@@ -1348,6 +1359,7 @@ _TRAVEL_EVENTS = one(
     ev("Fixture Supper", at(18, 5), at(19, 25)),
 )
 _EARLY_SKY = sky_state(DAWN_UTC, SUNRISE_UTC, SUNSET_UTC, DUSK_UTC)
+_DAY_SKY = sky_state(NEXT_DAWN_UTC, NEXT_SUNRISE_UTC, SUNSET_UTC, DUSK_UTC)
 _NIGHT_SKY = sky_state(
     NEXT_DAWN_UTC, NEXT_SUNRISE_UTC, NEXT_SUNSET_UTC, NEXT_DUSK_UTC
 )
@@ -1393,10 +1405,11 @@ def _travel_fixture(
     sun: tuple[str, str] = (SUNRISE, SUNSET),
     rim: Rim = _RIM_GRADIENT,
     width: int | None = None,
+    events: tuple[rt.Calendar, ...] = _TRAVEL_EVENTS,
 ) -> Fixture:
     return Fixture(
         id_,
-        _TRAVEL_EVENTS,
+        events,
         now or at(5),
         about,
         states=(sky, *sensors),
@@ -1621,8 +1634,46 @@ TRAVEL_NARROW = _travel_fixture(
              name="Dee"),
         trip("w4", at(16), mode="bicycle", duration="74 min",
              name="Eli"),
+        # In its wedge, on an event.
+        trip("w5", at(10, 31), start=at(11, 41), mode="walk",
+             duration="75 min", name="Gus"),
     ],
     width=280,
+)  # fmt: skip
+# Trips whose wedges hold their icons (``trips.wedge_places``). Three rings,
+# so the outer one (101 to 126 px from the center) has its label, bar and
+# continuation arrow where the icons sit (113 to 125 px). The icon at 10:16
+# lies across the end of an event in progress, half on its glow. Of the two
+# trips under the bar the second leaves the wedge to the first, and its own
+# wedge lies under the first one's icon.
+TRAVEL_IN_WEDGE_OVER_EVENTS = _travel_fixture(
+    "travel_in_wedge_over_events",
+    "icons in wedges over an active event's glow, a label, a bar, a "
+    "continuation arrow and a past event",
+    [
+        trip("i1", at(6, 11), start=at(7, 12), mode="walk",
+             duration="51 min", name="Ada"),
+        trip("i2", at(9, 41), start=at(10, 51), mode="transit",
+             duration="52 min", name="Bram"),
+        trip("i4", at(14, 6), start=at(15, 8), mode="drive",
+             duration="54 min", name="Dov"),
+        trip("i3", at(14, 1), start=at(15, 3), mode="unknown",
+             duration="53 min", name="Cleo"),
+        trip("i5", at(23, 21), start=at(0, 21, day=1), mode="drive",
+             duration="55 min", name="Edda"),
+    ],
+    now=at(10, 1),
+    sky=_DAY_SKY,
+    events=one(
+        "calendar.fixture_travel",
+        ev("Fixture Early Rehearsal Downtown", at(5, 5), at(8, 55)),
+        ev("Fixture Workshop", at(9, 5), at(10, 11)),
+        ev("Fixture Bar", at(14, 32)),
+        ev("Fixture Supper", at(17, 5), at(21, 5)),
+        ev("Fixture Choir", at(17, 35), at(20, 35)),
+        ev("Fixture Chess", at(18, 5), at(20, 5)),
+        ev("Fixture Night Train", at(22, 5), at(6, day=1)),
+    ),
 )  # fmt: skip
 TRAVEL_FIXTURES = (
     TRAVEL_MODES,
@@ -1641,6 +1692,7 @@ TRAVEL_FIXTURES = (
     TRAVEL_MIDNIGHT,
     TRAVEL_FROM_PREVIOUS_DAY,
     TRAVEL_NARROW,
+    TRAVEL_IN_WEDGE_OVER_EVENTS,
 )
 
 # ---------------------------------------------------------------------------
@@ -3211,6 +3263,22 @@ MARKS_BESIDE_TRAVEL = _mark_fixture(
              name="Ursa"),
     ),
 )  # fmt: skip
+# The 15:02 and 11:31 trips sit in their wedges, at 15:32 and 12:01; the
+# 18:02 one, 25 minutes long, in the gutter.
+MARKS_BESIDE_TRIPS_IN_WEDGES = _mark_fixture(
+    "marks_beside_trips_in_wedges",
+    "weather marks beside trips whose icons sit in their wedges",
+    mark_day({}),
+    mark_plan=MarkPlan(left_out=(18,)),
+    sensors=(
+        trip("wm5", at(15, 2), start=at(16, 2), mode="drive",
+             duration="13 min", name="Zane"),
+        trip("wm6", at(11, 31), start=at(12, 31), mode="walk",
+             duration="15 min", name="Abe"),
+        trip("wm7", at(18, 2), mode="transit", duration="16 min",
+             name="Bea"),
+    ),
+)  # fmt: skip
 MARKS_TRAVEL_ON_TEMPERATURE_LATER = _mark_fixture(
     "marks_travel_on_temperature_later",
     "a travel icon on a mark's temperature only (18 minutes later)",
@@ -3279,6 +3347,7 @@ MARK_FIXTURES = (
     MARKS_BESIDE_SUN,
     MARKS_BESIDE_ALARM,
     MARKS_BESIDE_TRAVEL,
+    MARKS_BESIDE_TRIPS_IN_WEDGES,
     MARKS_TRAVEL_ON_TEMPERATURE_LATER,
     MARKS_TRAVEL_ON_TEMPERATURE_EARLIER,
     MARKS_TRAVEL_MOVED_ONTO,

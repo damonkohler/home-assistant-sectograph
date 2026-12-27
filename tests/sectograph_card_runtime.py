@@ -123,6 +123,11 @@ scenario that judges what an open card does over time adds a
 card may refresh from ``set hass`` or from its own timers alike. Frame
 steps may also disconnect and reconnect the card.
 
+The harness lays nothing out, so a card draws its dial at the 380 px it
+assumes until it is measured. In a scenario with a ``width`` the card's
+``ResizeObserver`` reports that width after the first render, and the frame is
+what the card renders next.
+
 What is modelled after rendering
 --------------------------------
 * The template is serialised to HTML (text values escaped, attribute values
@@ -400,6 +405,8 @@ class Scenario:
     # The fake forecast subscription (``hass.connection``); without it the
     # connection rejects every subscribe with ``unknown_command``.
     weather: Weather | None = None
+    # The width in px the dial is measured at (``None``: never measured).
+    width: int | None = None
 
     def __post_init__(self) -> None:
         steps = [*self.setup, *(s for f in self.frame_steps for s in f.steps)]
@@ -446,6 +453,8 @@ class Scenario:
             "setup": list(self.setup),
             "weather": None if self.weather is None else self.weather.payload(),
         }
+        if self.width is not None:
+            out["width"] = self.width
         if self.frame_steps:
             out["frame_steps"] = {
                 f.at: {
@@ -1068,6 +1077,17 @@ function performUpdate(el, st) {
   st.last = tpl;
   return tpl;
 }
+// Gives *el* a dial to observe; returns what reports it to be *width* px.
+function measureDial(el, width) {
+  let report = () => {};
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { report = () => this.callback([{ contentRect: { width } }]); }
+    disconnect() {}
+  };
+  Object.defineProperty(el, 'renderRoot', { value: { querySelector: () => el } });
+  return () => report();
+}
 async function runScenario(Cls, sc) {
   consoleLog = [];
   pendingErrors = [];
@@ -1107,6 +1127,7 @@ async function runScenario(Cls, sc) {
   const weather = makeWeather(sc, hass);
   weather.reconnect();
   let el;
+  let report = null;
   const st = { first: false, last: undefined };
   let config = sc.config;
   const runStep = (step) => {
@@ -1122,6 +1143,7 @@ async function runScenario(Cls, sc) {
   const frameSteps = sc.frame_steps || {};
   try {
     el = new Cls();
+    if (sc.width !== undefined) report = measureDial(el, sc.width);
     for (const step of sc.setup) runStep(step);
     if (typeof el.getCardSize === 'function') result.card_size = el.getCardSize();
     await flush();
@@ -1148,6 +1170,10 @@ async function runScenario(Cls, sc) {
       await answerPending(pending, sc);
       await weather.settle();
       await weather.deliver();
+      if (report) {
+        performUpdate(el, st);
+        report();
+      }
       frame.html = serValue(performUpdate(el, st));
       frame.subscriptions = weather.snapshot();
     } catch (e) {

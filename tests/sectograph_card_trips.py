@@ -17,6 +17,9 @@ Words used throughout:
 
 * a trip's *anchor* is its leave time's dial angle, or 00:00 when the leave
   time is before the dial day;
+* a trip's *middle* is the middle angle of its wedge's part of the dial day,
+  where its icon sits when the wedge holds it (``wedge_places``);
+* a trip is *past* once its event has started;
 * a trip's *person* is the ``name`` its entry gives; an entry with no name or
   a blank one has no person, whatever the sensor's friendly name is;
 * the mode a tooltip shows is left out when it is missing or ``unknown``,
@@ -31,7 +34,7 @@ What the card must expose:
   icon's ``@mdi/js`` path (``tests/sectograph_card_mdi.py``), as the sun
   markers do;
 * its angle reads as a sun marker's does (a CSS ``rotate()`` on it or its
-  ancestors in the dial, else SVG geometry);
+  ancestors in the dial, else SVG geometry), in its wedge as in the gutter;
 * its tooltip (a ``title`` attribute or an SVG ``<title>``, on it or an
   element inside it) shows, for each trip it stands for, the real leave
   time as ``H:MM`` or ``HH:MM`` (24-hour, local), the ``travel_duration``
@@ -44,6 +47,7 @@ What the card must expose:
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -65,6 +69,9 @@ class _Omit:
 
 
 OMIT = _Omit()
+
+# The width a dial has unless a fixture gives one.
+DIAL_PX = 380
 
 # The four modes Home Assistant's travel-time sensors give, and the words a
 # tooltip may use for each. Any other mode is shown as it is written.
@@ -220,6 +227,12 @@ class Trip:
         return 0.0 if self.clamped else wall_angle(self.leave)
 
     @property
+    def middle(self) -> float:
+        end = _day_bounds(self.day)[1]
+        a1 = 360.0 if self.start >= end else wall_angle(self.start)
+        return (self.anchor + a1) / 2
+
+    @property
     def icon(self) -> str:
         """The icon a single-trip icon shows."""
         return mdi.travel_icon(self.mode)
@@ -313,6 +326,31 @@ def trips_of(
         trip = trip_of(by_id.get(entity_of(entry)), day, person_of(entry))
         if trip is not None:
             out.append(trip)
+    return out
+
+
+def wedge_places(
+    shown: Sequence[Trip], width: int = DIAL_PX
+) -> list[float | None]:
+    """Per trip of *shown* (in configuration order), the angle its icon sits at
+    in its wedge on a dial *width* px across, or ``None`` when it stays in the
+    gutter.
+
+    The 12 px box is centered on the wedge's middle angle, its outer side 1 px
+    inside the ring band, which ends 64 px inside the dial's edge. Its inner
+    corners, r px out, are r sin h - 6 cos h from the wedge's sides, h either
+    side of the middle, and must be 1 px. Two boxes overlap when their middles
+    are less than twice atan(6 / r) apart."""
+    r = width / 2 - 64 - 1 - 12
+    apart = 2 * math.degrees(math.atan2(6, r))
+    out: list[float | None] = [None] * len(shown)
+    for k in sorted(range(len(shown)), key=lambda k: (shown[k].leave, k)):
+        trip = shown[k]
+        h = math.radians(trip.middle - trip.anchor)
+        fits = h >= math.pi / 2 or r * math.sin(h) - 6 * math.cos(h) >= 1
+        gaps = [abs(trip.middle - at) for at in out if at is not None]
+        if fits and all(min(g, 360 - g) >= apart for g in gaps):
+            out[k] = trip.middle
     return out
 
 

@@ -79,11 +79,11 @@ const SUN_ICONS = {
 const SUN_ICON_PX = 14;
 
 // The gutter: the outermost band of the dial, this wide, in the dial's own
-// dark color (--dark) with no rim color. The edge icons (sun, alarm and
-// travel) sit in it, centered across it (EDGE_ICON_INSET_PX in from the
-// dial's edge), so nothing colored is ever behind them. Everything else on
-// the dial (the rim, the ticks, the numerals, the rings and the hour hand)
-// lies inward of it.
+// dark color (--dark) with no rim color. The edge icons (sun, alarm and the
+// travel icons that don't sit in their wedges) sit in it, centered across it
+// (EDGE_ICON_INSET_PX in from the dial's edge), so nothing colored is ever
+// behind them. Everything else on the dial (the rim, the ticks, the numerals,
+// the rings and the hour hand) lies inward of it.
 const GUTTER_PX = 20;
 const EDGE_ICON_INSET_PX = (GUTTER_PX - SUN_ICON_PX) / 2;
 
@@ -93,7 +93,7 @@ const EDGE_ICON_INSET_PX = (GUTTER_PX - SUN_ICON_PX) / 2;
 // (docs/drawing-rules.md "Travel time"), by icon name. A trip shows the icon
 // of its `travel_mode` (TRAVEL_MODE_ICONS); any other mode, `unknown` or none
 // shows GENERIC_TRAVEL_ICON. Each is drawn on MDI's 24-unit grid,
-// TRAVEL_ICON_PX across.
+// WEDGE_ICON_PX across in its trip's wedge and TRAVEL_ICON_PX in the gutter.
 const TRAVEL_ICONS = new Map([
   [
     "mdi:car",
@@ -157,6 +157,13 @@ const TRAVEL_MODE_ICONS = new Map([
   ["bicycle", "mdi:bicycle"],
 ]);
 const GENERIC_TRAVEL_ICON = "mdi:map-marker-path";
+// An icon in its wedge lies WEDGE_ICON_INSET_PX inside the wedge's outer edge
+// and at least WEDGE_ICON_CLEAR_PX from its sides (see layoutWedgeIcons). Its
+// box is filled with the dial's dark color (--dark), which hides what the
+// wedge, the events and their glow paint under the icon.
+const WEDGE_ICON_PX = 12;
+const WEDGE_ICON_INSET_PX = 1;
+const WEDGE_ICON_CLEAR_PX = 1;
 const TRAVEL_ICON_PX = 14;
 // A travel icon moved off a sun icon stops with this gap between their
 // boxes, under the 1 px the move may leave (see layoutTravelIcons).
@@ -1441,8 +1448,9 @@ function discExclusion(center, radius) {
   return { kind: "disc", center, radius };
 }
 
-// A convex polygon a label keeps clear of (an arrowhead or a bar), with the
-// disc around it that a quick check tries first.
+// A convex polygon a label keeps clear of (an arrowhead, a bar or the box of
+// a travel icon in its wedge), with the disc around it that a quick check
+// tries first.
 function polygonExclusion(points) {
   const center = [0, 1].map(
     (axis) => points.reduce((sum, p) => sum + p[axis], 0) / points.length
@@ -2516,7 +2524,7 @@ function labelLayout(
 // ---------------------------------------------------------------------------
 // Trips: the leave-time sensors of `transit_entities`
 // (docs/drawing-rules.md "Travel time"), each drawn as a transit wedge and a
-// travel icon in the gutter.
+// travel icon, in the wedge where it fits, else in the gutter.
 // ---------------------------------------------------------------------------
 
 // The text of an attribute or a name as a tooltip shows it, or null when
@@ -2559,13 +2567,12 @@ function windowsMeet(a, b) {
   return (a.a1 >= 360 && b.a0 <= 0) || (b.a1 >= 360 && a.a0 <= 0);
 }
 
-// A box in the gutter at angle `degrees` on a dial `size` across, turned
-// with it: `depth` px across the gutter, starting EDGE_ICON_INSET_PX in
-// off the dial's edge, and along it between `start` and `end` px off the
-// radial at `degrees` (later round the dial is positive), as four corners
-// relative to the dial's center (x right, y down).
-function gutterBox(size, start, end, depth, degrees) {
-  const outer = size / 2 - EDGE_ICON_INSET_PX;
+// A box at angle `degrees` on the dial, turned with it: `depth` px along the
+// radius, its outer side `outer` px off the dial's center, and across the
+// radius between `start` and `end` px off the radial at `degrees` (later round
+// the dial is positive), as four corners relative to the dial's center (x
+// right, y down).
+function dialBox(outer, start, end, depth, degrees) {
   const inner = outer - depth;
   const a = toRadians(degrees);
   const [c, s] = [Math.cos(a), Math.sin(a)];
@@ -2577,20 +2584,26 @@ function gutterBox(size, start, end, depth, degrees) {
   ].map(([x, y]) => [x * c - y * s, x * s + y * c]);
 }
 
+// A box in the gutter of a dial `size` across (see dialBox), starting
+// EDGE_ICON_INSET_PX in off the dial's edge.
+const gutterBox = (size, start, end, depth, degrees) =>
+  dialBox(size / 2 - EDGE_ICON_INSET_PX, start, end, depth, degrees);
+
 // The box of an edge icon `px` across, at angle `degrees` on a dial `size`
 // across: its own square in the gutter (see gutterBox), centered on the
 // radial at `degrees`.
 const edgeIconBox = (size, px, degrees) =>
   gutterBox(size, -px / 2, px / 2, px, degrees);
 
-// Whether an edge icon is turned a half turn in place, so that its top
-// points toward the dial's center and it does not show upside down on the
-// lower half of the dial: when its `anchor` is after 06:00 and before
-// 18:00. Its anchor is the angle of the time it marks (for a travel icon,
-// see trips), which an icon moved off another one no longer sits at.
+// Whether an icon is turned a half turn in place, so that its top points
+// toward the dial's center and it does not show upside down on the lower half
+// of the dial: when its `anchor` is after 06:00 and before 18:00. The anchor
+// of an icon in the gutter is the angle of the time it marks (for a travel
+// icon, see trips), which an icon moved off another one no longer sits at.
+// That of a travel icon in its wedge is the wedge's middle angle.
 const isTurned = (anchor) => anchor > 90 && anchor < 270;
 
-// The style that turns the glyph of an edge icon anchored at `anchor`. The
+// The style that turns the glyph of an icon anchored at `anchor`. The
 // rotation of the element around the glyph is the icon's place, and the
 // turn is about the glyph's own center, so its box stays where it is.
 const turnStyle = (anchor) =>
@@ -2736,9 +2749,33 @@ function edgeObstacles(fixed, size) {
   });
 }
 
-// The travel icons of `trips` on a dial `size` across, beside the sun and
-// alarm icons `fixed` (see edgeObstacles), which keep their places. Each
-// icon is { trips, angle }:
+// The travel icons that sit in their trips' wedges on a dial `size` across,
+// each { trip, angle, box }: a box WEDGE_ICON_PX across at the middle angle of
+// the wedge, WEDGE_ICON_INSET_PX inside its outer edge. A trip gets one when
+// the box is WEDGE_ICON_CLEAR_PX or more from both sides of its wedge and
+// overlaps no box of a trip before it, by leave time.
+function layoutWedgeIcons(trips, size) {
+  const [band] = ringBands(size, 1);
+  const outer = band.outer - WEDGE_ICON_INSET_PX;
+  const half = WEDGE_ICON_PX / 2;
+  const icons = [];
+  for (const trip of [...trips].sort(byLeaveTime)) {
+    const angle = (trip.a0 + trip.a1) / 2;
+    const box = dialBox(outer, -half, half, WEDGE_ICON_PX, angle);
+    const fits = [trip.a0, trip.a1].every((at) => {
+      const side = [polar(0, band.inner, at), polar(0, band.outer, at)];
+      return boxGap(box, side) >= WEDGE_ICON_CLEAR_PX;
+    });
+    if (fits && icons.every((icon) => boxGap(box, icon.box) > 0)) {
+      icons.push({ trip, angle, box });
+    }
+  }
+  return icons;
+}
+
+// The travel icons in the gutter, those of `trips`, on a dial `size` across,
+// beside the sun and alarm icons `fixed` (see edgeObstacles), which keep
+// their places. Each icon is { trips, angle }:
 //   1. icons whose boxes overlap, directly or through a chain of overlaps,
 //      merge into one at the anchor of their earliest trip;
 //   2. an icon on an obstacle (its box overlaps a box of it, or it lies
@@ -2898,10 +2935,10 @@ function weatherMark(hour, widthOf) {
 }
 
 // The marks of `marks` (see weatherMark, in order of start) that show on a
-// dial `size` across beside the sun, alarm and travel icons `fixed` (each
-// { angle, px } in its final place): a mark whose box (both its icon and
-// its temperature) overlaps the box of one of them, or of an earlier mark
-// that shows, is left out. Nothing moves.
+// dial `size` across beside the edge icons `fixed` (the sun and alarm icons
+// and the travel icons in the gutter, each { angle, px } in its final place):
+// a mark whose box (both its icon and its temperature) overlaps the box of
+// one of them, or of an earlier mark that shows, is left out. Nothing moves.
 function weatherMarksShown(marks, fixed, size) {
   const taken = fixed.map(({ angle, px }) => edgeIconBox(size, px, angle));
   const shown = [];
@@ -3824,45 +3861,61 @@ class SectographCard extends LitElement {
     </div>`;
   }
 
-  // The travel icons in the gutter, each { trips, angle } in its final
-  // place beside the sun and alarm icons (see layoutTravelIcons). Each
-  // shows its trip's mode icon, or for a merged icon the mode its trips
-  // share (else the generic icon), turned by the anchor of its earliest
-  // trip, the first in `trips`. Hovering over an icon lists its trips, and
-  // pressing it shows them below the dial; like the sun markers, the icons
-  // render after the rings.
-  travelIcons(placed) {
-    return placed.map((icon) => {
-      const name = sharedIcon(icon.trips);
-      const lines = tripLines(icon.trips);
-      const text = lines.join("\n");
-      return html`<div
-        class="travel-icon"
-        style="transform: rotate(${icon.angle}deg)"
+  // The travel icons, which render after the rings, as the sun markers do:
+  // those in their wedges (see layoutWedgeIcons), dimmed with the wedge once
+  // the trip is past, and those in the gutter (see layoutTravelIcons), each
+  // turned by the anchor of its earliest trip, the first in its `trips`.
+  travelIcons(inWedges, inGutter) {
+    return [
+      ...inWedges.map(({ trip, angle }) =>
+        this.travelIcon(
+          [trip],
+          angle,
+          angle,
+          trip.past ? "in-wedge past" : "in-wedge"
+        )
+      ),
+      ...inGutter.map(({ trips, angle }) =>
+        this.travelIcon(trips, angle, trips[0].anchor, "")
+      ),
+    ];
+  }
+
+  // The travel icon of `trips` at `angle`, turned by `anchor` (see isTurned).
+  // It shows its trip's mode icon, or for a merged icon the mode its trips
+  // share (else the generic icon). Hovering over it lists its trips, and
+  // pressing it shows them below the dial.
+  travelIcon(trips, angle, anchor, place) {
+    const name = sharedIcon(trips);
+    const lines = tripLines(trips);
+    const text = lines.join("\n");
+    return html`<div
+      class="travel-icon ${place}"
+      style="transform: rotate(${angle}deg)"
+    >
+      <div
+        class="travel-glyph"
+        style=${turnStyle(anchor)}
+        title=${text}
+        @click=${() => this.select(lines)}
       >
-        <div
-          class="travel-glyph"
-          style=${turnStyle(icon.trips[0].anchor)}
-          title=${text}
-          @click=${() => this.select(lines)}
-        >
-          <svg viewBox="0 0 24 24" data-icon=${name}>
-            ${svg`<title>${text}</title><path
-              d=${TRAVEL_ICONS.get(name)}
-            ></path>`}
-          </svg>
-        </div>
-      </div>`;
-    });
+        <svg viewBox="0 0 24 24" data-icon=${name}>
+          ${svg`<title>${text}</title><path
+            d=${TRAVEL_ICONS.get(name)}
+          ></path>`}
+        </svg>
+      </div>
+    </div>`;
   }
 
   // The weather marks in the gutter: one for each of the dial day's
   // forecast hours that has not ended and starts at 00, 03, ..., 21
   // o'clock (see forecastHours and isMarkHour), at the hour's start,
   // showing the condition's icon and the temperature (see weatherMark).
-  // The edge icons `placed` (the sun, alarm and travel icons, each
-  // { angle, px } in its final place) keep their places: a mark that would
-  // overlap one, or an earlier mark, is left out (see weatherMarksShown).
+  // The edge icons `placed` (the sun and alarm icons and the travel icons in
+  // the gutter, each { angle, px } in its final place) keep their places: a
+  // mark that would overlap one, or an earlier mark, is left out (see
+  // weatherMarksShown).
   // Hovering over a mark shows its read-out, and pressing it shows that
   // below the dial; like the sun markers, the marks render after the
   // rings. None without a forecast hour that takes one.
@@ -3966,9 +4019,8 @@ class SectographCard extends LitElement {
   }
 
   // A wedge, or a bar for a zero-duration event. `exclusions` are what its
-  // label keeps clear of besides its own arrowhead: the ring's bars and,
-  // in the innermost ring, the "+N" marks. `trackId` names the track of an
-  // arc label, unique in the card.
+  // label keeps clear of besides its own arrowhead (see rings). `trackId`
+  // names the track of an arc label, unique in the card.
   eventWedge(event, center, ring, shape, exclusions, widthOf, trackId) {
     const fill = EVENT_PALETTE[event.paletteIndex];
     const pick = () => this.select([event.summary]);
@@ -4071,7 +4123,7 @@ class SectographCard extends LitElement {
     >+${stretch.events.length}</text></g>`;
   }
 
-  rings(trips) {
+  rings(trips, wedgeIcons) {
     const size = this.dialSize();
     const center = size / 2;
     const { wedges, stretches } = this.data;
@@ -4095,13 +4147,17 @@ class SectographCard extends LitElement {
       }),
       innermost
     );
-    // What labels keep clear of: the "+N" marks (innermost ring) and the
-    // bars, ring by ring.
-    const avoid = bands.map((_, ring) =>
-      ring === RING_CAP - 1
+    // What labels keep clear of, ring by ring: the travel icons in the
+    // wedges (in each ring that reaches out to them), the "+N" marks
+    // (innermost ring) and the bars.
+    const iconInner = band.outer - WEDGE_ICON_INSET_PX - WEDGE_ICON_PX;
+    const icons = wedgeIcons.map(({ box }) => polygonExclusion(box));
+    const avoid = bands.map(({ outer }, ring) => [
+      ...(outer > iconInner ? icons : []),
+      ...(ring === RING_CAP - 1
         ? markAngles.map((at) => markExclusion(at, innermost))
-        : []
-    );
+        : []),
+    ]);
     for (const shape of shapes.values()) {
       if (shape.kind !== "pin") continue;
       avoid[shape.event.ring].push(polygonExclusion(pinCorners(0, shape)));
@@ -4113,7 +4169,12 @@ class SectographCard extends LitElement {
         center,
         bands[event.ring],
         shapes.get(event),
-        avoid[event.ring],
+        // An icon lies inside its trip's wedge, so only one whose trip meets
+        // the event's wedge can be in the way of its label.
+        avoid[event.ring].filter((shape) => {
+          const icon = wedgeIcons[icons.indexOf(shape)];
+          return !icon || windowsMeet(icon.trip, shapes.get(event));
+        }),
         meter.widthOf,
         `label-track-${wedges.indexOf(event)}`
       );
@@ -4390,6 +4451,16 @@ class SectographCard extends LitElement {
         height: 100%;
         fill: var(--travel);
       }
+      .travel-icon.in-wedge .travel-glyph {
+        margin-top: ${NUMERAL_CLEARANCE_PX + WEDGE_ICON_INSET_PX}px;
+        width: ${WEDGE_ICON_PX}px;
+        height: ${WEDGE_ICON_PX}px;
+        border-radius: 2px;
+        background: var(--dark);
+      }
+      .travel-icon.past {
+        opacity: 0.35;
+      }
       .weather-mark {
         height: 100%;
         position: absolute;
@@ -4464,15 +4535,24 @@ class SectographCard extends LitElement {
     if (!this._hass || !this.data) return html``;
     const sky = this.sky();
     const trips = this.trips();
-    // The edge icons lay out in order, each layer yielding to those before
-    // it: the sun icons, then the alarm icon (off the sun icons), then the
-    // travel icons (off both), then the weather marks (left out beside any
-    // of them). Only the travel icons merge.
+    // A travel icon sits in its trip's wedge where it fits. The others go to
+    // the gutter, where the edge icons lay out in order, each layer yielding
+    // to those before it: the sun icons, then the alarm icon (off the sun
+    // icons), then the travel icons (off both), then the weather marks (left
+    // out beside any of them). Only the travel icons merge.
+    const wedgeIcons = layoutWedgeIcons(trips, this.dialSize());
+    const gutterTrips = trips.filter(
+      (trip) => !wedgeIcons.some((icon) => icon.trip === trip)
+    );
     const suns = sky ? [angleOf(sky.rise), angleOf(sky.set)] : [];
     const alarm = this.alarm(suns);
     const fixedIcons = suns.map((angle) => ({ angle, px: SUN_ICON_PX }));
     if (alarm) fixedIcons.push({ angle: alarm.angle, px: ALARM_ICON_PX });
-    const travel = layoutTravelIcons(trips, fixedIcons, this.dialSize());
+    const travel = layoutTravelIcons(
+      gutterTrips,
+      fixedIcons,
+      this.dialSize()
+    );
     const placed = [
       ...fixedIcons,
       ...travel.map(({ angle }) => ({ angle, px: TRAVEL_ICON_PX })),
@@ -4483,8 +4563,8 @@ class SectographCard extends LitElement {
           <div class="outer-clock">
             ${this.rim(sky)} ${this.weatherStripes()} ${this.markings()}
             ${this.clock()} ${this.hand()}
-            ${this.rings(trips)} ${this.sunMarkers(sky)}
-            ${this.alarmMarker(alarm)} ${this.travelIcons(travel)}
+            ${this.rings(trips, wedgeIcons)} ${this.sunMarkers(sky)}
+            ${this.alarmMarker(alarm)} ${this.travelIcons(wedgeIcons, travel)}
             ${this.weatherMarks(placed)}
             ${this.allDayBadges()}
           </div>

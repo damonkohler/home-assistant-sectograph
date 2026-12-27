@@ -729,6 +729,14 @@ def test_a_mark_on_a_travel_icon_is_left_out_and_the_travel_icon_stays(
     )
 
 
+def test_a_mark_yields_only_to_a_travel_icon_in_the_gutter() -> None:
+    """Icons and Weather Graphs, criterion 12: a mark yields to gutter travel
+    icons only. The trips leaving 15:02 and 11:31, whose icons sit in their
+    wedges at 15:32 and 12:01, leave the 15:00 and the 12:00 mark shown, and
+    the 18:02 trip's gutter icon leaves out the 18:00 mark."""
+    _shown_beside(fx.MARKS_BESIDE_TRIPS_IN_WEDGES)
+
+
 def test_a_mark_yields_to_a_travel_icon_in_its_final_place() -> None:
     """The icons' final places count: the 08:25:30 trip overlaps the 08:20:30
     sunrise icon, so it moves later, off it and onto the 09:00 mark (its box at

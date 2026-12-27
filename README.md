@@ -4,7 +4,7 @@ A dashboard card for Home Assistant that shows today's calendar events on a
 24-hour dial.
 
 <img src="docs/sectograph.png" width="412"
-  alt="A round 24-hour dial with six events as colored wedges, two trips in orange, and sun, alarm, travel and weather icons around the edge">
+  alt="A round 24-hour dial with six events as colored wedges, two trips in orange with a car and a bicycle in them, and sun, alarm and weather icons around the edge">
 
 The dial goes round once in 24 hours. Midnight is at the top and noon is at the
 bottom. The red hand shows the current time.
@@ -14,8 +14,9 @@ bottom. The red hand shows the current time.
   badge.
 - **Sun:** two icons mark sunrise and sunset. The band around the dial is gold
   by day and dark blue by night.
-- **Trips (optional):** an orange wedge shows the time you need to get to an
-  event. An icon shows when to leave and how you travel.
+- **Trips (optional):** an orange wedge starts when you have to leave and ends
+  when the event starts. An icon in it shows how you travel. When the wedge has
+  no room for the icon, the icon is at the edge of the dial instead.
 - **Alarm (optional):** an icon shows when your alarm goes off.
 - **Weather (optional):** two colored bands show the temperature and the chance
   of rain for each hour. Every three hours there is a weather icon with the

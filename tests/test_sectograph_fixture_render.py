@@ -447,6 +447,7 @@ def test_the_fixture_list_holds_the_rim_fixtures(
 TRAVEL_CHECKS = [
     "cover_and_contrast",
     "icons",
+    "in_wedge",
     "merges_and_moves",
     "details",
     "excluded",
@@ -510,7 +511,8 @@ def test_the_fixture_list_holds_the_travel_fixtures(
         if not fixture.transit_entities:
             assert travel is None, fid
             continue
-        assert travel["trips"] == [t.payload() for t in fixture.shown_trips]
+        for got, trip in zip(travel["trips"], fixture.shown_trips, strict=True):
+            assert got.items() >= trip.payload().items()
         assert [t["leave"] for t in f["expect"]["transit"]] == [
             t.leave_raw for t in fixture.shown_trips
         ]
@@ -2327,7 +2329,8 @@ def test_the_fixtures_anchor_each_edge_icon_on_both_halves(
     options: dict[str, Any],
 ) -> None:
     """Each kind of icon is anchored after 06:00 and before 18:00, where it is
-    turned, on a 380 and on a 280 px dial, and outside that on a 380 px one."""
+    turned, on a 380 and on a 280 px dial, and outside that on a 380 px one
+    (an icon in its wedge by the wedge's middle)."""
     seen = set()
     for fixture in options["fixtures"]:
         expect, width = fixture["expect"], fixture.get("width")
@@ -2336,10 +2339,15 @@ def test_the_fixtures_anchor_each_edge_icon_on_both_halves(
             at.append(("alarm", expect["alarm"]["at"]))
         seen |= {(k, "06:00" < t[11:16] < "18:00", width) for k, t in at}
         for trip in (expect["travel"] or {"trips": []})["trips"]:
-            seen.add(("travel", 90 < trip["anchor"] < 270, width))
+            wedge = trip["wedge"]
+            kind = "travel" if wedge is None else "in its wedge"
+            angle = trip["anchor"] if wedge is None else wedge
+            seen.add((kind, 90 < angle < 270, width))
     halves = ((True, None), (True, 280), (False, None))
     assert seen >= {
-        (kind, *half) for kind in ("sun", "alarm", "travel") for half in halves
+        (kind, *half)
+        for kind in ("sun", "alarm", "travel", "in its wedge")
+        for half in halves
     }
 
 

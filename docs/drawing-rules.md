@@ -27,19 +27,38 @@ tests in `tests/` check these rules.
   `event_start_time`, shares part of the dial's day shows one orange wedge
   over that part, beneath the events. Overlapping windows each show their
   own wedge.
-- **Travel icons:** each wedge also gets an icon in the gutter (see
-  [Sun](#sun)), beside the sun markers, at its leave time, or at 00:00
-  when the leave time is on the day before. The icon shows the sensor's `travel_mode`: a car (`mdi:car`) for
-  `drive`, a bus (`mdi:bus`) for `transit`, a walker (`mdi:walk`) for
-  `walk` and a bicycle (`mdi:bicycle`) for `bicycle`. Any other mode,
-  `unknown` or no mode shows the generic `mdi:map-marker-path`. The icons
-  are 14 px across and pale orange (`#ffe4c4`), well over 3:1 against the
-  gutter's dark color, and cover no part of the rim and no numeral, wedge,
-  label or sun marker.
-- **Merging:** icons whose boxes overlap, directly or through a chain of
-  overlapping icons, show as one icon at the leave time of the group's
-  earliest trip. It shows the mode its trips share, or the generic icon
-  when their modes differ.
+- **Travel icons:** each trip also gets an icon, in its wedge when it fits
+  there, else in the gutter. The icon shows the sensor's `travel_mode`: a
+  car (`mdi:car`) for `drive`, a bus (`mdi:bus`) for `transit`, a walker
+  (`mdi:walk`) for `walk` and a bicycle (`mdi:bicycle`) for `bicycle`. Any
+  other mode, `unknown` or no mode shows the generic `mdi:map-marker-path`.
+  The icons are pale orange (`#ffe4c4`).
+- **In the wedge:** the icon's box is 12 px across. It sits at the middle
+  angle of the wedge, as far as the wedge lies on the dial's day, with its
+  outer side 1 px inside the wedge's outer edge.
+  - **Fit:** the box must be at least 1 px from both sides of the wedge. On a
+    380 px dial that takes a trip of about 29 minutes, on a 280 px dial one of
+    about 51.
+  - **Order:** trips take their places by leave time, then by their place in
+    `transit_entities`. A trip whose box would overlap an icon that already
+    sits in a wedge gets its icon in the gutter.
+  - **On top:** the icon lies over the event wedges, their glow, the bars and
+    the continuation arrows, and event labels keep clear of its box. The box
+    is filled with the dial's dark color, so the icon is well over 3:1
+    against whatever lies under it. The red hour hand and the all-day badges
+    may lie over it.
+  - **Past trips:** once the trip's event has started, the icon and its box
+    are at 35% opacity, as the wedge is, and may have less contrast.
+- **In the gutter:** an icon that doesn't sit in its wedge is 14 px across and
+  sits in the gutter (see [Sun](#sun)), beside the sun markers, at its leave
+  time, or at 00:00 when the leave time is on the day before. It is well over
+  3:1 against the gutter's dark color, and covers no part of the rim and no
+  numeral, wedge, label or sun marker. The next two rules are only about these
+  icons.
+- **Merging:** icons in the gutter whose boxes overlap, directly or through a
+  chain of overlapping icons, show as one icon at the leave time of the
+  group's earliest trip. It shows the mode its trips share, or the generic
+  icon when their modes differ.
 - **Beside a sun marker or the alarm icon:** the sun markers and the alarm
   icon keep their places. A sun marker and the alarm icon whose boxes are
   less than 16 px apart (a travel icon's width plus 2 px) are one
@@ -58,15 +77,15 @@ tests in `tests/` check these rules.
   if it must, until no icon overlaps another icon, a sun marker or the
   alarm icon.
 - **Details:** hovering over a travel icon shows a line per trip it stands
-  for, for example `Leave 7:45 · 20 min drive · Ada`: the real leave
-  time (also for an icon at 00:00), the sensor's `travel_duration`, its
-  `travel_mode` and the `name` its entry gives. An entry without a name,
-  or with a blank one, names nobody; the card never takes a name from the
-  sensor's friendly name. A missing value, an empty duration and an
-  `unknown` mode are left out. Hovering over a wedge where
-  no event covers it lists the same for its trip and for every trip whose
-  window overlaps or meets it. Pressing an icon or a wedge shows the lines
-  below the dial (press again to hide them).
+  for (one in its wedge stands for its own trip alone), for example
+  `Leave 7:45 · 20 min drive · Ada`: the real leave time (also for an icon at
+  00:00), the sensor's `travel_duration`, its `travel_mode` and the `name`
+  its entry gives. An entry without a name, or with a blank one, names
+  nobody; the card never takes a name from the sensor's friendly name. A
+  missing value, an empty duration and an `unknown` mode are left out.
+  Hovering over a wedge where no event or icon covers it lists the same for
+  its trip and for every trip whose window overlaps or meets it. Pressing an
+  icon or a wedge shows the lines below the dial (press again to hide them).
 - **No wedge** and no icon show for a sensor that is missing,
   `unavailable` or `unknown`, whose state or `event_start_time` is not a
   valid timestamp, whose leave time is at or after its `event_start_time`,
@@ -131,7 +150,8 @@ tests in `tests/` check these rules.
 - **Labels** run along the radius or curve along the arc, on one line or
   more (up to six). A label is centered between its ring's inner and
   outer edge, and stays inside its wedge, clear of "+N" marks,
-  continuation arrows and zero-duration bars. It shows the whole summary
+  continuation arrows, zero-duration bars and the travel icons that sit in
+  their wedges. It shows the whole summary
   (runs of spaces shown as one) when that fits. Otherwise it shows the
   longest start of the summary, at least three characters, that fits with
   an ellipsis. Either way it takes as few lines as that text needs.
@@ -149,8 +169,8 @@ tests in `tests/` check these rules.
   circles then hold more of the summary. With three lines or more, a line
   between the outermost and innermost may also sit off even spacing, when
   its circle there holds more of the summary (a longer circle further
-  out, or one clear of a continuation arrow). The first line is on the
-  side the letters' tops point to.
+  out, or one clear of a continuation arrow or a travel icon). The first
+  line is on the side the letters' tops point to.
 - **Reading direction:** a label along the radius runs from the center
   outward on the right half of the dial (before 12:00) and from the rim
   inward on the left half (from 12:00 on). A curved label on the top half
@@ -177,24 +197,27 @@ tests in `tests/` check these rules.
   but only into free room, never onto the event beside them.
 - **Past midnight:** an event that continues past midnight ends in an
   arrowhead outlined in white, inside its own wedge.
-- **Transit wedges** span all the rings, beneath the events.
+- **Transit wedges** span all the rings, beneath the events. The travel
+  icons in them lie above the events (see [Travel time](#travel-time)).
 
 ## Sun
 
 - **Gutter:** the outermost 20 px of the dial is the gutter, a band in the
   dial's own dark color (`#252526`) with no rim color, whatever the theme.
-  The sun markers, the alarm icon, the travel icons and the weather marks
-  sit in it, centered across it, so nothing colored is ever behind them.
+  The sun markers, the alarm icon, the travel icons that don't sit in their
+  wedges and the weather marks sit in it, centered across it, so nothing
+  colored is ever behind them.
   The rim, the tick marks, the hour numerals and the rings all lie inward
   of it, and the red hour hand stops at the rim's outer edge, so it never
   covers an icon in the gutter.
-- **Which way up:** every icon in the gutter follows one rule. When the time
+- **Which way up:** every icon on the dial follows one rule. When the time
   it marks is after 06:00 and before 18:00, it is turned a half turn in
   place, so its top points toward the dial's center. At any other time, 06:00
   and 18:00 included, its top points toward the edge. So an icon that sits
-  at its time is never upside down. A travel icon marks its leave time, or
-  00:00 when that is on the day before, and a merged one that of its earliest
-  trip. The time decides, not the place: an icon that moves past 06:00 or
+  at its time is never upside down. A travel icon in its wedge marks the
+  wedge's middle. One in the gutter marks its leave time, or 00:00 when that
+  is on the day before, and a merged one that of its earliest trip. The time
+  decides, not the place: an icon that moves past 06:00 or
   18:00 to make room keeps the way up of its time. The turn changes neither
   an icon's place nor its size.
 - **Markers:** the dial shows a sunrise marker and a sunset marker in the
@@ -271,7 +294,7 @@ tests in `tests/` check these rules.
 - **Beside a sun marker:** the sun marker keeps its place. An alarm icon
   that would overlap it moves along the gutter away from it, to the later
   side when the alarm time is the sun time, just far enough to leave half a
-  pixel between them. Travel icons then make room for both (see
+  pixel between them. Travel icons in the gutter then make room for both (see
   [Travel time](#travel-time)).
 - **Details:** hovering over the icon shows `Wake-up alarm` and the time,
   for example `Wake-up alarm 6:30`, and pressing it shows the same below
@@ -334,12 +357,12 @@ tests in `tests/` check these rules.
   sit side by side along the gutter, placed so that the point midway
   between them is at the hour. The pair turns as one (see "Which way up"
   under [Sun](#sun)), so the temperature does not read upside down either.
-- **Beside other icons:** the edge icons lay out in a fixed order: the sun
-  markers, the alarm icon, the travel icons, then the weather marks. A
-  mark whose box (its icon and its temperature together) would overlap a
-  sun marker, the alarm icon or a travel icon in its final place, or an
-  earlier mark, is left out. The other icon stays where it is, and marks
-  never move.
+- **Beside other icons:** the icons in the gutter lay out in a fixed order:
+  the sun markers, the alarm icon, the travel icons, then the weather marks.
+  A mark whose box (its icon and its temperature together) would overlap a
+  sun marker, the alarm icon or a travel icon in the gutter in its final
+  place, or an earlier mark, is left out. The other icon stays where it is,
+  and marks never move. A travel icon in its wedge leaves no mark out.
 - **Details:** hovering over a mark shows its hour, the condition's name,
   the temperature (rounded as on the mark) and the chance of
   precipitation as a whole percent, for example

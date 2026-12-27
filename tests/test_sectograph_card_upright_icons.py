@@ -5,7 +5,8 @@ turned a half turn in place, so its top points toward the dial's center;
 elsewhere its top points toward the edge. The anchor is the time a sun or alarm
 icon marks, or the leave time of the earliest trip a travel icon stands for
 (00:00 when that is before the dial day); it decides, not the place a sun icon
-moves an icon to.
+moves an icon to. A travel icon in its wedge is turned by the wedge's middle
+angle instead (Icons and Weather Graphs, criterion 3).
 
 What is checked where:
 
@@ -25,7 +26,7 @@ rotation further in, as the weather marks have it.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -106,11 +107,16 @@ def _moved_before_the_turns() -> rt.Scenario:
 
 def _card(kind: str, time: str) -> rt.Scenario:
     """A card whose one icon of *kind* is anchored at *time*, clear of every
-    other icon."""
+    other icon. In its wedge, a trip from an hour before *time* to an hour
+    after it has its icon there."""
     if kind == "alarm":
         return alarm_tests.alarm_scenario(fx.at(0), f"{time[11:16]}:00")
     if kind == "travel":
         return _trips_card([fx.trip("t", time, mode="walk")])
+    if kind == "in_wedge":
+        middle, hour = datetime.fromisoformat(time), timedelta(hours=1)
+        leave, start = (middle - hour).isoformat(), (middle + hour).isoformat()
+        return _trips_card([fx.trip("t", leave, start=start)])
     both = (time, fx.at(20)) if kind == "sunrise" else (fx.at(3), time)
     return sun.scenario(sun.errand_day(time[:10]), fx.at(0), [_sky(*both)])
 
@@ -119,19 +125,23 @@ def _card(kind: str, time: str) -> rt.Scenario:
     ("clock", "want"),
     [("06:00", EDGE), ("06:01", CENTER), ("17:59", CENTER), ("18:00", EDGE)],
 )
-@pytest.mark.parametrize("kind", ["sun", "alarm", "travel"])
+@pytest.mark.parametrize("kind", ["sun", "alarm", "travel", "in_wedge"])
 def test_an_icon_is_turned_in_place_after_06_and_before_18(
     kind: str, clock: str, want: int
 ) -> None:
     """A sun (the sunrise at 06:00, the sunset at 18:00), alarm or travel icon
     anchored after 06:00 and before 18:00 has its top toward the center,
     otherwise toward the edge. Either way it sits within 5 minutes of its
-    anchor and its tooltip names its time."""
+    anchor and its tooltip names its time (in its wedge, the leave time an hour
+    before)."""
     if kind == "sun":
         kind = "sunrise" if clock < "12:00" else "sunset"
     time = fx.at(int(clock[:2]), int(clock[3:]))
     frame = sun.render_ok(_card(kind, time))
-    icon = the_icon(frame, clock)
+    named = clock
+    if kind == "in_wedge":
+        named = f"{int(clock[:2]) - 1:02d}{clock[2:]}"
+    icon = the_icon(frame, named)
     placed = sun.placed_angle(frame, icon)
     assert geo.angle_gap(placed, sun.clock_angle(time)) <= TOLERANCE_DEG
     assert turn_of(frame, icon) == want
@@ -163,23 +173,25 @@ def test_the_anchor_of_a_moved_icon_decides_its_turn(
 
 
 @pytest.mark.parametrize(
-    ("leaves", "want"),
+    ("leaves", "start", "want"),
     [
-        ((fx.at(6, 3), fx.at(5, 59)), EDGE),
-        ((fx.at(18, 2), fx.at(17, 58)), CENTER),
+        # Until 25 minutes at most after the later anchor, so that no wedge
+        # holds an icon.
+        ((fx.at(6, 3), fx.at(5, 59)), fx.at(6, 24), EDGE),
+        ((fx.at(18, 2), fx.at(17, 58)), fx.at(18, 23), CENTER),
         # Anchored at 00:00, wherever the leave time lies on its own day.
-        ((fx.at(0, 4), fx.at(14, day=-1)), EDGE),
+        ((fx.at(0, 4), fx.at(14, day=-1)), fx.at(0, 25), EDGE),
     ],
     ids=["from_0559_past_06", "from_1758_past_18", "from_the_afternoon_before"],
 )
 def test_the_earliest_trip_of_a_merged_icon_decides_its_turn(
-    leaves: tuple[str, str], want: int
+    leaves: tuple[str, str], start: str, want: int
 ) -> None:
     """A merged travel icon is turned as the anchor of its earliest trip says,
     the second the card lists: its leave time, or 00:00 when it leaves before
     the dial day."""
     sensors = [
-        fx.trip(f"m{mode}", leave, start=fx.at(18, 40), mode=mode)
+        fx.trip(f"m{mode}", leave, start=start, mode=mode)
         for leave, mode in zip(leaves, ("walk", "drive"), strict=True)
     ]
     frame = sun.render_ok(_trips_card(sensors))
