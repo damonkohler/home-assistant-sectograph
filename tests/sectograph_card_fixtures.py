@@ -60,7 +60,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -292,21 +292,15 @@ class DialHour:
     """One wall-clock hour of the dial day (``hour`` 0-23, the arc from
     ``hour`` x 15 degrees): the forecast hour that colours it (``start``,
     ``None`` when none does: ended, beyond the forecast or a spring-forward
-    hour) and the value each weather stripe shows there (``None``: the
-    gutter's dark colour)."""
+    hour), its values (``None``: missing) and the px each fills of the weather
+    band's halves."""
 
     hour: int
     start: str | None
     temperature: float | None
     precipitation: float | None
-
-    def payload(self) -> dict[str, object]:
-        return {
-            "hour": self.hour,
-            "start": self.start,
-            "temperature": self.temperature,
-            "precipitation": self.precipitation,
-        }
+    temperature_px: float = 0.0
+    precipitation_px: float = 0.0
 
 
 def dial_hours(
@@ -347,7 +341,22 @@ def dial_hours(
                 chance(raw.get("precipitation_probability", OMIT)),
             )
         )
-    return out
+    shown = [h.temperature for h in out if h.temperature is not None]
+    low, high = min(shown, default=0), max(shown, default=0)
+
+    def temperature_px(t: float | None) -> float:
+        if t is None:
+            return 0.0
+        return 5.0 if low == high else 1 + 4 * (t - low) / (high - low)
+
+    return [
+        replace(
+            h,
+            temperature_px=temperature_px(h.temperature),
+            precipitation_px=6 * (h.precipitation or 0) / 100,
+        )
+        for h in out
+    ]
 
 
 @dataclass(frozen=True)
@@ -355,7 +364,7 @@ class WeatherCard:
     """A card's weather: the forecast its entity's subscription sends
     (``forecast_json``, the message's ``forecast``), the entity's temperature
     unit, whether subscribing fails, and what the sky band must show:
-    ``stripes`` (the three stripes, ``dial_hours`` colouring the weather ones)
+    ``stripes`` (the day/night stripe and the fills of ``dial_hours``)
     or ``none`` (the day/night stripe alone)."""
 
     forecast_json: str
@@ -391,7 +400,7 @@ class WeatherCard:
         return {
             "mode": self.mode,
             "unit": self.unit,
-            "hours": [h.payload() for h in self.hours(now)]
+            "hours": [asdict(h) for h in self.hours(now)]
             if self.mode == "stripes"
             else [],
         }

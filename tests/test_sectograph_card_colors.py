@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -26,6 +27,7 @@ import pytest
 
 from tests import sectograph_card_runtime as rt
 from tests import sectograph_card_terms as terms
+from tests import test_sectograph_card_travel_icons as travel_icons
 
 _ZONE = ZoneInfo(rt.TIME_ZONE)
 _DAY = datetime(2031, 2, 12, tzinfo=_ZONE)
@@ -538,6 +540,39 @@ def test_event_wedges_distinct_from_the_transit_wedge(state: str) -> None:
                 )
     assert checked >= len(SIXTEEN_HOURS)
     assert failures == []
+
+
+def test_a_travel_icon_reads_on_its_wedge_and_every_event_color_over_it() -> (
+    None
+):
+    """Sectograph Icons and Weather Graphs, criterion 3: the icon in the wedge
+    of a trip that isn't past has a WCAG contrast of at least 3:1 against that
+    wedge alone and against each hue sixteen events reach, painted over that
+    wedge as an upcoming, a current and a past event (a bar has an event's
+    paint). The white glow of a current event has no floor."""
+    ratios: dict[str, list[float]] = {}
+    for frame in _transit_run().frames[:-1]:
+        (icon,) = travel_icons.read_icons(frame)
+        assert icon.angle * 4 == pytest.approx(1350), "not in its wedge"
+        (drawn,) = (
+            paint.rendered
+            for e in icon.element.iter()
+            if e.tag in ("svg", "path") and (paint := frame.paint(e))
+        )
+        (wedge,) = frame.transit_wedges
+        ratios.setdefault("wedge", []).append(
+            rt.contrast(drawn, wedge.rendered)
+        )
+        for t in chronological(SIXTEEN):
+            paint = replace(
+                frame.wedge(t.event.summary).paint, backdrop=wedge.rendered
+            )
+            ratios.setdefault(t.state_at(frame.now), []).append(
+                rt.contrast(drawn, paint.rendered)
+            )
+    lowest = {over: min(found) for over, found in ratios.items()}
+    assert set(lowest) == {"wedge", "upcoming", "in_progress", "past"}
+    assert {k: v for k, v in lowest.items() if v < 3} == {}, lowest
 
 
 # ---------------------------------------------------------------------------

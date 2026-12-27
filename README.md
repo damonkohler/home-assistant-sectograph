@@ -18,8 +18,10 @@ bottom. The red hand shows the current time.
   when the event starts. An icon in it shows how you travel. When the wedge has
   no room for the icon, the icon is at the edge of the dial instead.
 - **Alarm (optional):** an icon shows when your alarm goes off.
-- **Weather (optional):** two colored bands show the temperature and the chance
-  of rain for each hour. Every three hours there is a weather icon with the
+- **Weather (optional):** just inside the day and night band, two colored bands
+  show the weather for each hour. The outer one is the temperature: the wider,
+  the warmer compared with the other hours. The inner one is the chance of rain:
+  the wider, the more likely. Every three hours there is a weather icon with the
   temperature.
 
 Point at a wedge or an icon to see its details, or press it to show them below

@@ -158,9 +158,11 @@ const TRAVEL_MODE_ICONS = new Map([
 ]);
 const GENERIC_TRAVEL_ICON = "mdi:map-marker-path";
 // An icon in its wedge lies WEDGE_ICON_INSET_PX inside the wedge's outer edge
-// and at least WEDGE_ICON_CLEAR_PX from its sides (see layoutWedgeIcons). Its
-// box is filled with the dial's dark color (--dark), which hides what the
-// wedge, the events and their glow paint under the icon.
+// and at least WEDGE_ICON_CLEAR_PX from its sides (see layoutWedgeIcons). It
+// has no background: its color (--travel) is 3.5:1 against the wedge (--transit
+// at 0.7 over the dial) and at least 4.5:1 against every event over the wedge
+// (EVENT_PALETTE, in any state). Over white (a current event's glow, the
+// outline of an arrowhead) and where trips' wedges overlap it may be fainter.
 const WEDGE_ICON_PX = 12;
 const WEDGE_ICON_INSET_PX = 1;
 const WEDGE_ICON_CLEAR_PX = 1;
@@ -217,12 +219,18 @@ const NUMERAL_GAP_PX = 2;
 const RIM_DAY = "#8c6410";
 const RIM_NIGHT = "#121830";
 
-// The weather stripes: with a usable hourly forecast (see forecastHours),
-// the sky band holds three stripes, each STRIPE_PX wide, outermost first:
-// day/night (the rim, which still spans the whole band beneath the other
-// two), temperature and precipitation. An arc of a weather stripe with no
-// value shows the dial's dark color (--dark), DIAL_DARK here.
-const STRIPE_PX = SKY_BAND_PX / 3;
+// The weather graphs (see weatherFills): with a usable hourly forecast (see
+// forecastHours), the sky band's outer third stays the day/night stripe (the
+// rim, which still spans the whole band beneath), and its inner two thirds
+// are the weather band. From the band's middle each hour fills COLDEST_PX to
+// WARMEST_PX outward by its temperature, and up to GRAPH_PX inward by its
+// chance of precipitation. The rest of the band shows the dial's dark color
+// (--dark), DIAL_DARK here. The outermost px of the band is always dark: at
+// 15 to 22 °C the temperature color is an olive yellow that would look like
+// part of the day stripe if the two touched.
+const GRAPH_PX = SKY_BAND_PX / 3;
+const COLDEST_PX = 1;
+const WARMEST_PX = GRAPH_PX - 1;
 const DIAL_DARK = [0x25, 0x25, 0x26];
 const HOUR_MS = 3600000;
 // Temperature: the HSL hue falls linearly from COLD_HUE (blue) at COLD_C
@@ -825,7 +833,7 @@ function alarmTimeOnDay(value, dayStart) {
 }
 
 // ---------------------------------------------------------------------------
-// Weather: the forecast hours and the stripes' colors
+// Weather: the forecast hours and the graphs' widths and colors
 // ---------------------------------------------------------------------------
 
 // A forecast value as a finite number, else null: only finite numbers
@@ -903,7 +911,7 @@ const hexColor = (channels) =>
     )
     .join("");
 
-// The temperature stripe's color for `celsius` (see COLD_C): the
+// The temperature graph's color for `celsius` (see COLD_C): the
 // lightness is found by bisection, since luminance rises with it.
 function temperatureColor(celsius) {
   const share =
@@ -919,48 +927,45 @@ function temperatureColor(celsius) {
   return hexColor(hslChannels(hue, TEMPERATURE_SATURATION, (low + high) / 2));
 }
 
-// The precipitation stripe's color for a `chance` of 0-100 % (see
+// The precipitation graph's color for a `chance` of 0-100 % (see
 // RAIN_FULL): exactly the dark color at 0 %.
 function precipitationColor(chance) {
   const share = chance / 100;
   return hexColor(DIAL_DARK.map((d, k) => d + (RAIN_FULL[k] - d) * share));
 }
 
-// A weather stripe's background: a conic gradient (whose 0deg is the top
-// of the dial, as 00:00 is) in which each forecast hour colors the arc of
-// one wall-clock hour from its start, `colorOf(hour)` or the dark color
-// when that is null. A later hour paints over an earlier one, so on a
-// fall-back day the repeated hour shows the later forecast hour; every
-// other arc (an ended hour, an hour beyond the forecast, a spring-forward
-// hour) is dark.
-function stripeGradient(hours, colorOf) {
-  const dark = hexColor(DIAL_DARK);
-  let arcs = [];
-  for (const hour of hours) {
-    const a0 = angleOf(new Date(hour.start));
-    const a1 = Math.min(360, a0 + 15);
-    const kept = [];
-    for (const arc of arcs) {
-      if (arc.a1 <= a0 || arc.a0 >= a1) {
-        kept.push(arc);
-        continue;
-      }
-      if (arc.a0 < a0) kept.push({ ...arc, a1: a0 });
-      if (arc.a1 > a1) kept.push({ ...arc, a0: a1 });
+// What the weather graphs of `hours` (in order of start, see forecastHours)
+// fill: for each value one { a0, a1, from, to, color }, the hour's arc and the
+// px it reaches, outward positive, from the weather band's middle. A
+// temperature's width is its place between the lowest and highest one shown,
+// WARMEST_PX when they are equal; a chance's is its share of 100 %. A missing
+// value and a chance of 0 % fill nothing. Each hour spans the wall-clock hour
+// from its start, or less when the next one starts sooner. When two start at
+// the same time (a fall-back day's repeated hour), only the later one shows.
+function weatherFills(hours) {
+  const shown = [
+    ...new Map(hours.map((hour) => [angleOf(new Date(hour.start)), hour])),
+  ];
+  const temperatures = shown
+    .map(([, hour]) => hour.temperature)
+    .filter((celsius) => celsius !== null);
+  const low = Math.min(...temperatures);
+  const high = Math.max(...temperatures);
+  return shown.flatMap(([a0, { temperature, chance }], k) => {
+    const next = k + 1 < shown.length ? shown[k + 1][0] : 360;
+    const arc = { a0, a1: Math.min(a0 + 15, next) };
+    const fills = [];
+    if (temperature !== null) {
+      const place = low === high ? 1 : (temperature - low) / (high - low);
+      const to = COLDEST_PX + (WARMEST_PX - COLDEST_PX) * place;
+      fills.push({ ...arc, from: 0, to, color: temperatureColor(temperature) });
     }
-    kept.push({ a0, a1, color: colorOf(hour) || dark });
-    arcs = kept;
-  }
-  arcs.sort((a, b) => a.a0 - b.a0);
-  const stops = [];
-  let at = 0;
-  for (const arc of arcs) {
-    if (arc.a0 > at) stops.push(`${dark} ${fixed(at)}deg ${fixed(arc.a0)}deg`);
-    stops.push(`${arc.color} ${fixed(arc.a0)}deg ${fixed(arc.a1)}deg`);
-    at = arc.a1;
-  }
-  if (at < 360) stops.push(`${dark} ${fixed(at)}deg 360deg`);
-  return `conic-gradient(${stops.join(", ")})`;
+    if (chance) {
+      const from = (-GRAPH_PX * chance) / 100;
+      fills.push({ ...arc, from, to: 0, color: precipitationColor(chance) });
+    }
+    return fills;
+  });
 }
 
 // Whether a rejected subscribe failed because the connection dropped:
@@ -3677,29 +3682,39 @@ class SectographCard extends LitElement {
     );
   }
 
-  // The temperature and precipitation stripes, inward of the day/night
-  // stripe (the rim's outer STRIPE_PX, which they paint over), when the
-  // dial day has a forecast hour that has not ended; none otherwise, and
-  // the sky band is the rim alone. They render after the rim and before
-  // the ticks, which paint over them. With `show_sun: false` they keep
-  // their places beside a dark day/night stripe.
-  weatherStripes() {
+  // The weather band and the temperature and precipitation graphs in it (see
+  // weatherFills), inward of the day/night stripe, when the dial day has a
+  // forecast hour that has not ended; none otherwise, and the sky band is the
+  // rim alone. They render after the rim, which the band's dark color hides,
+  // and before the ticks, which paint over them. With `show_sun: false` they
+  // keep their places beside a dark day/night stripe.
+  weatherGraphs() {
     const hours = this.forecastHours();
     if (!hours.length) return null;
-    const temperature = stripeGradient(hours, (hour) =>
-      hour.temperature === null ? null : temperatureColor(hour.temperature)
-    );
-    const precipitation = stripeGradient(hours, (hour) =>
-      hour.chance === null ? null : precipitationColor(hour.chance)
-    );
-    return html`<div
-        class="weather-stripe temperature"
-        style="background: ${temperature}"
-      ></div>
-      <div
-        class="weather-stripe precipitation"
-        style="background: ${precipitation}"
-      ></div>`;
+    const size = this.dialSize();
+    const center = size / 2;
+    const middle = center - GUTTER_PX - 2 * GRAPH_PX;
+    const fill = ({ a0, a1, from, to, color }) => {
+      const band = { inner: middle + from, outer: middle + to };
+      return svg`<path
+        d=${sectorPath(center, band, a0, a1)}
+        fill=${color}
+      ></path>`;
+    };
+    // One px further in than the rim, whose soft inner edge would else show.
+    const rest = {
+      a0: 0,
+      a1: 360,
+      from: -GRAPH_PX - 1,
+      to: GRAPH_PX,
+      color: hexColor(DIAL_DARK),
+    };
+    return html`<svg
+      class="weather-graphs"
+      viewBox="0 0 ${fixed(size)} ${fixed(size)}"
+    >
+      ${[rest, ...weatherFills(hours)].map(fill)}
+    </svg>`;
   }
 
   // The sunrise and sunset markers: one each at the dial day's sunrise and
@@ -4237,11 +4252,15 @@ class SectographCard extends LitElement {
         --alarm: #a8dcff;
         --weather: #eeeeee;
       }
-      .rings {
+      .rings,
+      .weather-graphs {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
+      }
+      .weather-graphs {
+        pointer-events: none;
       }
       .event {
         fill: var(--event-fill);
@@ -4369,21 +4388,12 @@ class SectographCard extends LitElement {
         height: calc(100% - ${2 * GUTTER_PX}px);
         pointer-events: none;
       }
-      .rim,
-      .weather-stripe {
+      .rim {
         position: absolute;
         inset: 0;
         border-radius: 50%;
         pointer-events: none;
-      }
-      .rim {
         ${ringMask(GUTTER_PX, GUTTER_PX + SKY_BAND_PX)}
-      }
-      .weather-stripe.temperature {
-        ${ringMask(GUTTER_PX + STRIPE_PX, GUTTER_PX + 2 * STRIPE_PX)}
-      }
-      .weather-stripe.precipitation {
-        ${ringMask(GUTTER_PX + 2 * STRIPE_PX, GUTTER_PX + SKY_BAND_PX)}
       }
       .sun-marker {
         height: 100%;
@@ -4455,8 +4465,6 @@ class SectographCard extends LitElement {
         margin-top: ${NUMERAL_CLEARANCE_PX + WEDGE_ICON_INSET_PX}px;
         width: ${WEDGE_ICON_PX}px;
         height: ${WEDGE_ICON_PX}px;
-        border-radius: 2px;
-        background: var(--dark);
       }
       .travel-icon.past {
         opacity: 0.35;
@@ -4561,7 +4569,7 @@ class SectographCard extends LitElement {
       <ha-card>
         <div class="card-content">
           <div class="outer-clock">
-            ${this.rim(sky)} ${this.weatherStripes()} ${this.markings()}
+            ${this.rim(sky)} ${this.weatherGraphs()} ${this.markings()}
             ${this.clock()} ${this.hand()}
             ${this.rings(trips, wedgeIcons)} ${this.sunMarkers(sky)}
             ${this.alarmMarker(alarm)} ${this.travelIcons(wedgeIcons, travel)}

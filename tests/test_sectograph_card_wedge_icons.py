@@ -9,13 +9,15 @@ placed icon stays in the gutter, and only gutter icons are laid out and merged.
 
 What is checked where:
 
-* here, offline: each icon's angle, mode and read-out, and the past trips'
-  opacity. An icon in its wedge is also in
-  ``test_sectograph_card_upright_icons.py`` (its turn) and
-  ``test_sectograph_card_weather_marks.py`` (the marks beside it);
+* here, offline: each icon's angle, mode and read-out, the past trips'
+  opacity, and that the icon is its path alone, with no background. Its
+  contrast on every event color is in ``test_sectograph_card_colors.py``, its
+  turn in ``test_sectograph_card_upright_icons.py`` and the marks beside it in
+  ``test_sectograph_card_weather_marks.py``;
 * by the browser fixture render (``tests/sectograph_fixture_render.mjs``, its
   ``in_wedge`` verdict): the box's size and distance from the center, what
-  covers what, the contrast, and where the pointer is on the icon.
+  covers what, the contrast and the missing background as painted, and where
+  the pointer is on the icon.
 """
 
 from __future__ import annotations
@@ -77,6 +79,8 @@ def _instant(text: str) -> str:
         (280, "Al 08:00 09:00, Bo 08:30 09:30", {"Al": 510, "Bo": 510}),
         # 45 minutes apart.
         (280, "Al 08:00 09:00, Bo 08:45 09:45", {"Al": 510, "Bo": 555}),
+        # A wedge of nearly six hours.
+        (380, "Al 15:02 20:58", {"Al": 1080}),
     ],
 )
 def test_each_icon_sits_in_its_wedge_or_in_the_gutter(
@@ -112,6 +116,34 @@ def test_each_icon_sits_in_its_wedge_or_in_the_gutter(
     assert got == pytest.approx(want, abs=0.1)
 
 
+# What paints an HTML box, or adds to the fill of an SVG shape.
+PAINTS_BESIDE = (
+    "background",
+    "border",
+    "outline",
+    "stroke",
+    "box-shadow",
+    "filter",
+    "backdrop-filter",
+)
+
+
+def _beside_the_path(frame: rt.Frame, icon: rt.Element) -> list[str]:
+    """What *icon* draws or declares beside the fill of its one ``<path>``,
+    whatever the color."""
+    drawn = [e.tag for e in icon.iter() if e.tag not in ("div", "svg", "title")]
+    out = [] if drawn == ["path"] else [f"draws {drawn}"]
+    for e in icon.iter():
+        for pseudo in (None, "before", "after"):
+            style = frame.cascade.computed(e, pseudo).resolved()
+            out += [
+                f"<{e.tag}> {prop}: {value}"
+                for prop, value in style.items()
+                if prop.startswith(PAINTS_BESIDE)
+            ]
+    return out
+
+
 @pytest.mark.parametrize(
     ("clock", "minutes", "past"),
     [
@@ -128,8 +160,8 @@ def test_an_icon_in_its_wedge_shows_its_own_trip(
     """Criterion 3: an icon in its wedge shows its trip's mode, its tooltip is
     its own trip's line alone (the 14:01 trip shares its window with the 14:06
     one), and it is at 35 % opacity once the trip's event has started, not
-    while the trip is still in transit. The browser render expects the same
-    place and time."""
+    while the trip is still in transit. Nothing but the icon itself paints: it
+    has no background. The browser render expects the same place and time."""
     fixture = fx.TRAVEL_IN_WEDGE_OVER_EVENTS
     shown = fixture.shown_trips
     (trip,) = [t for t in shown if t.leave_clock == clock]
@@ -153,3 +185,4 @@ def test_an_icon_in_its_wedge_shows_its_own_trip(
         and mdi.same_path(e.attrs["d"], mdi.TRAVEL_ICON_PATHS[trip.icon])
     ]
     assert painted == [pytest.approx(0.35 if past else 1)]
+    assert _beside_the_path(frame, icon.element) == []

@@ -1,10 +1,11 @@
 """The weather stripes of the sectograph card (``custom:sectograph-card``).
 
 With a ``weather_entity`` whose hourly forecast holds hours of the dial day
-that have not ended, the sky band holds a temperature and a precipitation
-stripe inside its day/night stripe; each forecast hour colours its arc of both,
-by temperature hue and by precipitation contrast against the gutter; every arc
-with no such hour, and every missing value, shows the gutter's dark colour;
+that have not ended, the sky band's inner 12 px, the weather band, hold two
+width graphs: from the band's middle, each forecast hour fills its arc outward
+by its temperature and inward by its chance of rain, coloured by temperature
+hue and by precipitation contrast against the gutter; every arc with no such
+hour, and every missing value, shows the gutter's dark colour;
 without a usable forecast the sky band is the day/night stripe alone. The card
 holds one ``weather/subscribe_forecast`` subscription through
 ``hass.connection`` while it is on the page and follows it within a minute.
@@ -14,13 +15,14 @@ What is checked where:
 * here, offline, through the card's own module
   (``tests/sectograph_card_runtime.py``, whose fake ``hass.connection``
   answers the subscription): which colours the sky band paints over each
-  hour's arc, their hue and contrast, the dark arcs, the card that shows
-  no weather, and the subscription's life (``Frame.held()``);
+  hour's arc, their hue and contrast, how wide each hour's two fills are, the
+  dark arcs, the card that shows no weather, and the subscription's life
+  (``Frame.held()``);
 * by the browser fixture render (``tests/sectograph_fixture_render.mjs``,
   the ``weather`` verdicts) on ``sectograph_card_fixtures.WEATHER_FIXTURES``:
-  the three stripes in their order, each at least 5 px wide, inside the
-  gutter, and the same colours read from painted pixels per stripe, with
-  the ticks' 3:1 contrast over every stripe colour.
+  the day/night stripe, at least 5 px wide, inside the gutter, and the fills
+  inward of it as painted: their widths, their colours and the ticks' 3:1
+  contrast over each.
 
 How the sky band's colours are read here (no class name is required of a
 stripe): every painter inside the dial (``.outer-clock``) other than the named
@@ -45,8 +47,9 @@ from __future__ import annotations
 
 import colorsys
 import json
+import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -116,14 +119,21 @@ def _named_painter(el: rt.Element) -> bool:
     return False
 
 
-def sky_painters(frame: rt.Frame) -> list[rim.Painter]:
-    """What may paint the sky band: every visible painter in the dial but
-    the named ones, bottom first."""
+def sky_elements(frame: rt.Frame) -> list[rt.Element]:
+    """What may paint the sky band: every visible element in the dial but
+    the named painters, bottom first."""
     (dial,) = frame.dials
+    return [
+        el
+        for el in dial.iter()
+        if not el.is_host and not _named_painter(el) and frame.visible(el)
+    ]
+
+
+def sky_painters(frame: rt.Frame) -> list[rim.Painter]:
+    """The colours *sky_elements* paint, by dial angle, bottom first."""
     out: list[rim.Painter] = []
-    for el in dial.iter():
-        if el.is_host or _named_painter(el) or not frame.visible(el):
-            continue
+    for el in sky_elements(frame):
         if geo.owning_svg(el) is None:
             out += rim._css_painters(frame, el)
         elif el.tag == "path":
@@ -277,6 +287,7 @@ def weather_scenario(
     calendars: tuple[rt.Calendar, ...] | None = None,
     also: Sequence[str] = (),
     events: bool = True,
+    width: int | None = None,
 ) -> rt.Scenario:
     """A card at *now* on that day's errands with the dial day's true sun
     times (unless *states* says otherwise), naming the fixture weather
@@ -302,6 +313,7 @@ def weather_scenario(
             tuple(also),
             events,
         ),
+        width=width,
     )
 
 
@@ -642,6 +654,194 @@ def test_a_full_chance_has_at_least_2_to_1_against_the_gutter(raw: int) -> None:
     assert ratio >= FULL_CHANCE_CONTRAST, (
         f"{raw} % is {color.hex()}, {ratio:.2f}:1 against {dark.hex()}"
     )
+
+
+# ---------------------------------------------------------------------------
+# How wide a value fills
+# ---------------------------------------------------------------------------
+
+# The sky band lies 20 to 38 px in from the dial's edge and the weather band is
+# its inner 12 px, so the two fills meet 32 px in.
+MIDDLE_PX = 32
+FILL_PX = 6
+# The middle of the px that stays dark, the outermost of the weather band, and
+# of the innermost and the outermost px of the day/night stripe.
+DARK_LINE_PX = 26.5
+STRIPE_EDGES_PX = (25.5, 20.5)
+DEPTH_STEP_PX = 0.1
+WIDTH_TOLERANCE_PX = 0.5
+# Read this many px past a full rain fill, so one that runs over shows.
+OVERRUN_PX = 2
+# What shows at a dial angle and a depth, px in from the dial's edge.
+Layer = Callable[[float, float], rt.Color | None]
+
+
+def _layer(frame: rt.Frame, el: rt.Element, width: int) -> Layer:
+    """What *el* paints on a dial *width* px across: an HTML element the size
+    of the dial, whole or masked to a ring, or a filled ``<path>`` in an
+    ``<svg>`` the size of the dial."""
+    paint = frame.paint(el)
+    if paint is None:
+        return lambda angle, depth: None
+    fill, svg = paint.rendered, geo.owning_svg(el)
+    if svg is None:
+        mask = frame.cascade.computed(el).value("mask") or ""
+        edges = [float(v) for v in re.findall(r"100% - ([\d.]+)px", mask)]
+        low, high = min(edges, default=0), max(edges, default=width)
+        painters = rim._css_painters(frame, el) or [lambda angle: fill]
+        assert len(painters) == 1, (
+            f"cannot read the {len(painters)} gradients of one <{el.tag}>"
+        )
+        (painter,) = painters
+        return lambda angle, depth: (
+            painter(angle) if low <= depth <= high else None
+        )
+    assert el.tag == "path", f"cannot read what a <{el.tag}> paints"
+    shape, (cx, cy) = geo.outline([el]), geo.view_center(svg)
+
+    def path(angle: float, depth: float) -> rt.Color | None:
+        r = (width / 2 - depth) * 2 * cx / width
+        x = cx + r * math.sin(math.radians(angle))
+        y = cy - r * math.cos(math.radians(angle))
+        return fill if shape.contains(x, y) else None
+
+    return path
+
+
+def shown_at(frame: rt.Frame, width: int) -> Callable[[float, float], rt.Color]:
+    """The colour that shows at a dial angle and a depth of the sky band."""
+    layers = [_layer(frame, el, width) for el in sky_elements(frame)][::-1]
+
+    def shown(angle: float, depth: float) -> rt.Color:
+        colors = (layer(angle, depth) for layer in layers)
+        return next(c for c in colors if c is not None)
+
+    return shown
+
+
+def fills(
+    shown: Callable[[float, float], rt.Color], dark: rt.Color
+) -> tuple[dict[int, float], dict[int, float]]:
+    """How many px the weather band is coloured outward and inward from its
+    middle, half-way through each hour that shows a colour there; NaN where
+    dark lies between a colour and the middle."""
+    out: tuple[dict[int, float], dict[int, float]] = ({}, {})
+    for hour in range(24):
+        angle = (hour + 0.5) * HOUR_DEG
+        for side, reach in enumerate((-FILL_PX, FILL_PX + OVERRUN_PX)):
+            steps = round(abs(reach) / DEPTH_STEP_PX)
+            lit = []
+            for k in range(steps):
+                depth = MIDDLE_PX + (k + 0.5) * reach / steps
+                lit.append(not rim.same(shown(angle, depth), dark))
+            if any(lit):
+                solid = all(lit[: sum(lit)])
+                out[side][hour] = (
+                    sum(lit) * DEPTH_STEP_PX if solid else math.nan
+                )
+    return out
+
+
+@dataclass(frozen=True)
+class Graph:
+    """The forecast hours from ``first`` on, and the px each hour fills
+    outward and inward at each instant the card is shown."""
+
+    id: str
+    first: str
+    temperatures: Sequence[object]
+    chances: Sequence[object]
+    shown: Mapping[str, tuple[Mapping[int, float], Mapping[int, float]]]
+    width: int = 380
+
+
+GRAPHS = [
+    # 50 °C apart, so 0 °C is 1 + 4 * 15 / 50 px and 5 °C is 1 + 4 * 20 / 50.
+    # The next day's 45 and -25 °C are not on the dial.
+    Graph("mixed_on_a_280_px_dial", fx.at(20),
+          [-15, 0, 5, 35, 45, -25], [0, 50, 100, 130, 50, 50],
+          {fx.at(19, 30): (
+              {20: 1, 21: 2.2, 22: 2.6, 23: 5}, {21: 3, 22: 6, 23: 6},
+          )}, width=280),
+    # The hour without a temperature is not a 0 °C one: 15 °C stays coldest.
+    # 15.4 °C, not rounded, is 1 + 4 * 0.4 px. By day these olive yellows look
+    # much like the stripe beside them.
+    Graph("missing_values", fx.at(10),
+          [15, None, 15.4, 16], [fx.OMIT, -20, 75, 0],
+          {fx.at(9, 30): ({10: 1, 12: 2.6, 13: 5}, {12: 4.5})}),
+    Graph("all_equal", fx.at(10), [7, 7], [25, 10],
+          {fx.at(9, 30): ({10: 5, 11: 5}, {10: 1.5, 11: 0.6})}),
+    # Each hour that ends leaves the range, with no new forecast, down to one
+    # hour left. The colours' clamp at 30 °C is no part of the widths.
+    Graph("hours_end", fx.at(21), [45, 35, 25], [50, 50, 50], {
+        fx.at(21, 30): ({21: 5, 22: 3, 23: 1}, {21: 3, 22: 3, 23: 3}),
+        fx.at(22, 1): ({22: 5, 23: 1}, {22: 3, 23: 3}),
+        fx.at(23, 1): ({23: 5}, {23: 3}),
+    }),
+    # 02:00 comes twice; the first, at -20 °C and 100 %, is not shown, not in
+    # the range of 0 to 20 °C (10 °C is 1 + 4 * 10 / 20 px, 15 is 4), and does
+    # not lend its chance to the second, which has none.
+    Graph("fall_back", f"{fx.FALL_DAY_ISO}T00:00:00+02:00",
+          [0, 10, -20, 20, 15], [50, 25, 100, fx.OMIT, 100],
+          {f"{fx.FALL_DAY_ISO}T00:30:00+02:00": (
+              {0: 1, 1: 3, 2: 5, 3: 4}, {0: 3, 1: 1.5, 3: 6},
+          )}),
+    # Nor does it lend its temperature to a second without one: 0 to 15 °C, so
+    # 10 °C is 1 + 4 * 10 / 15 px.
+    Graph("fall_back_missing_temperature", f"{fx.FALL_DAY_ISO}T00:00:00+02:00",
+          [0, 10, -20, fx.OMIT, 15], [50, 25, 100, fx.OMIT, 100],
+          {f"{fx.FALL_DAY_ISO}T00:30:00+02:00": (
+              {0: 1, 1: 1 + 40 / 15, 3: 5}, {0: 3, 1: 1.5, 3: 6},
+          )}),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("row", GRAPHS, ids=[g.id for g in GRAPHS])
+def test_each_hour_fills_by_its_temperature_and_its_chance(row: Graph) -> None:
+    """Sectograph Icons and Weather Graphs, criteria 6 and 7: from the middle
+    of the weather band, an hour's temperature fills 1 to 5 px outward by its
+    place in the shown hours' range (5 px when all are equal) and its chance,
+    clamped, 6 px per 100 % inward; a missing value fills nothing, and the rest
+    of the band is dark. At every hour the px beside the day/night stripe is
+    dark at its middle, and the stripe is one colour from edge to edge."""
+    scenario = weather_scenario(
+        json.dumps(hourly_from(row.first, row.temperatures, row.chances)),
+        now=next(iter(row.shown)),
+        frames=list(row.shown),
+        width=row.width,
+    )
+    for frame in render_frames(scenario).frames:
+        dark, shown = gutter_dark(frame), shown_at(frame, row.width)
+        got = fills(shown, dark)
+        for side, want in enumerate(row.shown[frame.now]):
+            assert got[side] == pytest.approx(want, abs=WIDTH_TOLERANCE_PX), (
+                f"{('outward', 'inward')[side]} at {frame.now}"
+            )
+        for hour in range(24):
+            angle = (hour + 0.5) * HOUR_DEG
+            line = shown(angle, DARK_LINE_PX)
+            assert rim.same(line, dark), (
+                f"no dark line at {hour}:30: {line.hex()}, seen at {frame.now}"
+            )
+            inner, outer = (shown(angle, px) for px in STRIPE_EDGES_PX)
+            assert rim.same(inner, outer), (
+                f"the day/night stripe at {hour}:30 is {outer.hex()} but "
+                f"{inner.hex()} at its inner edge, seen at {frame.now}"
+            )
+
+
+def test_the_weather_band_has_no_read_out_and_no_legend() -> None:
+    """Criterion 6: nothing painting the sky band has a tooltip, and the card
+    shows no text the same card without the weather does not (10:00 and 11:00
+    have no weather mark)."""
+    scenario = weather_scenario(
+        json.dumps(hourly_from(fx.at(10), [5, 9], [40, 80])), now=fx.at(9, 30)
+    )
+    frame, control = render_ok(scenario), control_of(scenario)
+    assert_shows_weather(frame, control, "two forecast hours")
+    tips = [t for el in sky_elements(frame) if (t := rt.tooltip_of(el))]
+    assert tips == []
+    assert visible_text(frame) == visible_text(control)
 
 
 # ---------------------------------------------------------------------------

@@ -2782,11 +2782,13 @@ def test_the_fixture_list_holds_the_weather_fixtures(
     options: dict[str, Any],
 ) -> None:
     """Every weather fixture is in the list, naming the synthetic weather
-    entity, with the fake subscription's forecast and the stripes' expectation
+    entity, with the fake subscription's forecast and the band's expectation
     (the dial day's forecast hours, recomputed here); every other fixture
-    expects no weather and names no weather entity. The day-long cards' stripes
-    expect every hour lit, at 380 and 280 px, across both clamps, and at least
-    three hours with both values for the module to find the stripes by."""
+    expects no weather and names no weather entity. The day-long cards expect
+    every hour lit, at 380 and 280 px, across both clamps, and the fall-back
+    day's first -10 °C at 02:00 is not the coldest shown hour: -1 °C is. The
+    widths are worked out by hand: a number off by less than the browser
+    check's tolerance fails nothing else."""
     fixtures = {f["id"]: f for f in options["fixtures"]}
     stripes = {f.id for f in fx.WEATHER_FIXTURES}
     assert {fixtures[i]["about"] for i in stripes} == _WEATHER_ABOUT
@@ -2815,13 +2817,20 @@ def test_the_fixture_list_holds_the_weather_fixtures(
     assert {-25.0, -10.0, 30.0, 45.0} <= temps
     chances = [h["precipitation"] for h in day]
     assert {0.0, 100.0} <= set(chances)
-    assert sum(1 for h in day if h["precipitation"]) >= 3
+    # 70 °C apart: 15 °C is 1 + 4 * 40 / 70 px.
+    want = {-25: 1, 45: 5, 15: 1 + 160 / 70}
+    got = {h["temperature"]: h["temperature_px"] for h in day}
+    assert {t: got[t] for t in want} == pytest.approx(want)
+    assert day[3]["precipitation_px"] == pytest.approx(6 * 60 / 100)
     assert fixtures[fx.WEATHER_DAY_NARROW.id]["width"] == 280
     ended = fixtures[fx.WEATHER_ENDED_AND_MISSING.id]["expect"]["weather"]
     lit = [h["hour"] for h in ended["hours"] if h["start"] is not None]
     assert lit == list(range(10, 18))
-    fall = fixtures[fx.WEATHER_FALL_BACK.id]["expect"]["weather"]["hours"][2]
-    assert (fall["temperature"], fall["precipitation"]) == (30.0, 90.0)
+    fall = fixtures[fx.WEATHER_FALL_BACK.id]["expect"]["weather"]["hours"]
+    assert (fall[2]["temperature"], fall[2]["precipitation"]) == (30.0, 90.0)
+    assert (fall[2]["temperature_px"], fall[23]["temperature_px"]) == (5, 1)
+    equal = fixtures[fx.MARKS_BESIDE_SUN.id]["expect"]["weather"]["hours"]
+    assert {(h["temperature"], h["temperature_px"]) for h in equal} == {(10, 5)}
     spring = fixtures[fx.WEATHER_SPRING_FORWARD.id]["expect"]["weather"]
     assert spring["hours"][2]["start"] is None
     fahrenheit = fixtures[fx.WEATHER_FAHRENHEIT.id]["expect"]["weather"]
@@ -2912,22 +2921,17 @@ process.stdout.write(JSON.stringify({ columns, verdicts, fake }));
 
 _DARK = [37, 37, 38]
 _GOLD = [140, 100, 16]
+_NIGHT = [18, 24, 48]
 _GREEN = [40, 150, 60]
 _BLUE = [90, 120, 200]
 _STRIPE_IMAGES = [
-    # id, rings (outer, inner, colour), soft edges, expected widths (None:
-    # no three stripes)
-    ("crisp", [(170, 164, _GOLD), (164, 158, _GREEN), (158, 152, _BLUE)],
-     False, [6, 6, 6]),
-    ("soft", [(170, 164, _GOLD), (164, 158, _GREEN), (158, 152, _BLUE)],
-     True, [6, 6, 6]),
-    ("thin_temperature",
-     [(170, 164, _GOLD), (164, 160, _GREEN), (160, 154, _BLUE)],
-     False, [6, 4, 6]),
-    ("day_night_only", [(170, 152, _GOLD)], False, None),
-    ("dark_temperature",
-     [(170, 164, _GOLD), (164, 158, _DARK), (158, 152, _BLUE)],
-     False, None),
+    # id, rings (outer, inner, colour), soft edges, the day/night stripe's
+    # width (None: no such stripe)
+    ("soft", [(170, 164, _GOLD), (164, 158, _GREEN)], True, 6),
+    ("thin", [(170, 166, _GOLD), (166, 158, _GREEN)], False, 4),
+    ("dark_beside_it", [(170, 164, _GOLD), (160, 158, _GREEN)], True, 6),
+    ("dark_line_by_night", [(170, 164, _NIGHT), (163, 158, _BLUE)], True, 6),
+    ("nothing", [], False, None),
 ]  # fmt: skip
 # The middle of every hour, where the module reads the stripes.
 _STRIPE_ANGLES = [h * 15 + 7.5 for h in range(24)]
@@ -3033,35 +3037,29 @@ def weather_run() -> dict[str, Any]:
 @pytest.mark.parametrize(
     "index", range(len(_STRIPE_IMAGES)), ids=[c[0] for c in _STRIPE_IMAGES]
 )
-def test_the_stripe_reading_finds_three_stripes_and_their_widths(
+def test_the_stripe_reading_finds_the_day_night_stripe(
     weather_run: dict[str, Any], index: int
 ) -> None:
-    """The reading, on synthetic 380 px dials: a dark gutter then three 6 px
-    rings read as three stripes at the middle of every hour, outermost first,
-    each with its own colour, crisp or anti-aliased, each column's widths
-    within a pixel and their median within half a pixel; a 4 px middle ring
-    reads under the 4.5 px the module requires (5 px less its half-pixel
-    slack); the day/night ring alone, or a dark middle ring, reads as no three
-    stripes."""
-    name, rings, _, widths = _STRIPE_IMAGES[index]
+    """The reading, on synthetic 380 px dials: the ring after the dark gutter
+    is the day/night stripe at the middle of every hour, crisp or anti-aliased,
+    beside a fill, beside dark or beside a 1 px dark line, its median width
+    within half a pixel (a 4 px one under the 4.5 px the module requires), and
+    the weather band's halves are the 6 px and the next 6 px inward of it; a
+    dark dial has none."""
+    name, rings, _, width = _STRIPE_IMAGES[index]
     got = weather_run["columns"][index]
-    if widths is None:
+    if width is None:
         assert got["each"] == [None] * len(_STRIPE_ANGLES), name
-        assert got["median"] is None
         return
-    for column in got["each"]:
-        assert column is not None, name
-        assert [s["rgb"] for s in column] == [list(c) for _, _, c in rings]
-        for s, (outer, inner, _), want in zip(
-            column, rings, widths, strict=True
-        ):
-            assert s["outer"] == pytest.approx(outer, abs=1.0), (name, s)
-            assert s["inner"] == pytest.approx(inner, abs=1.0), (name, s)
-            assert s["width"] == pytest.approx(want, abs=1.0), (name, s)
-    for s, want in zip(got["median"], widths, strict=True):
-        assert s["width"] == pytest.approx(want, abs=0.5), (name, s)
-    if name == "thin_temperature":
-        assert got["median"][1]["width"] < 4.5
+    inner, color = rings[0][1:]
+    assert all(c and c[0]["rgb"] == color for c in got["each"]), name
+    day_night, *halves = got["median"]
+    assert day_night["width"] == pytest.approx(width, abs=0.5)
+    assert name != "thin" or day_night["width"] < 4.5
+    assert [(h["outer"], h["inner"]) for h in halves] == [
+        (inner, inner - 6),
+        (inner - 6, inner - 12),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -3110,9 +3108,9 @@ def test_the_fake_connection_answers_only_the_hourly_forecast_subscribe(
     }
 
 
-# The gutter's tick check on a weather card: the sky band is the band the
-# three weather stripes span, which paint over the rim's inner 12 px and so
-# hide it from the rim footprint. Run in node on synthetic dials: the rim
+# The gutter's tick check on a weather card: the sky band is the day/night
+# stripe and the weather band, which paints over the rim's inner 12 px and so
+# hides it from the rim footprint. Run in node on synthetic dials: the rim
 # footprint's band, the stripes' radii as measureWeather reads them, the
 # band measureGutter chooses from the two, and the tick placement judged
 # against it; and the card controlBand measures.
@@ -3169,7 +3167,8 @@ for (const card of cards) {
   const own = mod.skyBand({ grid }, renders);
   let radii = null;
   if (card.stripes) {
-    const found = angles
+    // As weatherStripes: a card with no rim has no day/night stripe to read.
+    const found = (own ? angles : [])
       .map((deg) => mod.skyStripes(mod.stripeRuns(mod.column(renders.withRim.data, size, deg), dark)))
       .filter(Boolean);
     radii = found.length >= 3 ? mod.medianStripes(found) : cached;
@@ -3197,12 +3196,12 @@ process.stdout.write(JSON.stringify({ out, controls }));
 _SIZE = 380
 _EDGE = _SIZE / 2
 # The card's places, (outer, inner) px from the center of a 380 px dial: the
-# rim 20 to 38 px in from the edge, the temperature stripe 26 to 32, the
-# precipitation stripe 32 to 38, so the rim's visible day/night part is its
-# outer 6 px.
+# rim 20 to 38 px in from the edge, its outer 6 px the visible day/night
+# stripe, then a dark px, a full temperature fill 27 to 32 and a full
+# precipitation fill 32 to 38.
 _RIM = (_EDGE - 20, _EDGE - 38)
 _DAY_NIGHT = (_EDGE - 20, _EDGE - 26)
-_TEMPERATURE = (_EDGE - 26, _EDGE - 32)
+_TEMPERATURE = (_EDGE - 27, _EDGE - 32)
 _PRECIPITATION = (_EDGE - 32, _EDGE - 38)
 _STRIPES = [(*_TEMPERATURE, _GREEN), (*_PRECIPITATION, _BLUE)]
 _GUTTER_CARDS = [
@@ -3291,14 +3290,13 @@ def _failing_ticks(verdict: dict[str, Any]) -> list[str]:
 def test_the_gutter_sky_band_of_a_weather_card_is_the_stripes_span(
     gutter_band_run: dict[str, Any], name: str
 ) -> None:
-    """The ticks on a card that shows the weather stripes: the sky band is the
-    band the three stripes span, from the day/night stripe's outer edge to the
-    precipitation stripe's inner edge, whether the rim shows (a coloured
-    day/night stripe) or not (`show_sun: false`, radii from the last card of
-    its width). The card's 13 px hour ticks lie in it. The rim footprint alone,
-    which the stripes narrow to its outer 6 px, fails them (what a control card
-    that kept its weather stripes would read); without the rim there is no
-    footprint."""
+    """The ticks on a card that shows the weather band: the sky band runs
+    from the day/night stripe's outer edge to the weather band's inner edge,
+    whether the rim shows (a coloured day/night stripe) or not (`show_sun:
+    false`, radii from the last card of its width). The card's 13 px hour ticks
+    lie in it. The rim footprint alone, which the weather band narrows to its
+    outer 6 px, fails them (what a control card that kept its weather would
+    read); without the rim there is no footprint."""
     card = _card(gutter_band_run, name)
     assert card["chosen"]["from"] == "stripes", card
     band = card["chosen"]["band"]

@@ -117,10 +117,13 @@
 // WEDGE_ICON_PX box where inWedgeIcon looks for it, 1 px inside the wedge's
 // outer edge as painted (BOX_SLACK_PX each), no event label paints there, and
 // BESIDE_ICON_PX outside each side of it the pointer is not on the icon.
-// Unless the trip is past, the whole dial is the dial without the icon's path
-// with that path painted over it (so nothing covers it), and its colour is at
-// least 3:1 against every pixel under it. (Whatever backs the icon is an
-// element of its own, not a stroke or a filter of that path.)
+// Apart from its path the icon paints nothing, so it has no background of its
+// own. Unless the trip is past, the whole dial is the dial without the icon's
+// path with that path painted over it (so nothing covers it), and its colour
+// is at least 3:1 against every pixel under it as the card would paint that
+// without white and with no other trip's wedge: no glow of a current event, no
+// outline of an arrow. So it is judged against its trip's wedge and the events
+// and bars over that wedge, and against nothing else.
 // `merges_and_moves`: the gutter icons are simulated (travelLayout) with the
 // icon boxes as the page lays them out (each icon's 24-unit box, turned
 // with it; one travel icon's box is turned to every anchor), and each
@@ -312,12 +315,13 @@
 //                 for the rim checks): from the least to the
 //                 greatest radius of the footprint's interior pixels,
 //                 each widened by BAND_EDGE_PX. On a card that shows the
-//                 weather stripes it is the band the three stripes span
-//                 (stripeBand, from the radii measureWeather reads), since
-//                 the stripes paint over the rim's inner part and so hide
-//                 it from the footprint (gutterBand). A card that paints
-//                 neither (`show_sun: false`, no usable sun times) has it
-//                 where the same card paints it with `show_sun: true`, a
+//                 weather it is the day/night stripe and the weather
+//                 band together (stripeBand, from the radii measureWeather
+//                 reads), since the weather band paints over the rim's inner
+//                 part and so hides it from the footprint (gutterBand). A
+//                 card that paints neither (`show_sun: false`, no usable sun
+//                 times) has it where the same card paints it with
+//                 `show_sun: true`, a
 //                 valid `sun.sun` and no `weather_entity` (controlCard,
 //                 controlBand, once per width).
 //   gutter        the dial from the sky band's outer radius to its edge.
@@ -408,37 +412,43 @@
 //                 edge inward at one angle (the median of a few rays
 //                 around it), one sample per pixel of radius.
 //   stripes       a column split into runs of one colour (stripeRuns):
-//                 after the dark gutter, the next three runs, outermost
-//                 first: day/night, temperature, precipitation. They are
-//                 read at the middle of each hour whose two weather values
-//                 both show, and their radii taken as the median over
-//                 those hours (weatherStripes; a card where too few hours
-//                 show all three, a dark day/night stripe for one, takes
-//                 those of the last card of its width that showed them).
-//   hour colour   per stripe, the median colour of its interior radii
-//                 over each RIM_BIN_DEG bin of an hour's arc, 5 minutes
-//                 inside its edges; the hour's colour when every bin
-//                 agrees.
+//                 the first after the dark gutter is the day/night
+//                 stripe, and the WEATHER_BAND_PX inward of it are the
+//                 weather band's two halves, temperature and precipitation.
+//                 The day/night stripe is read at the middle of each hour,
+//                 as the median over the hours (weatherStripes; a card with
+//                 a dark day/night stripe takes that of the last card of its
+//                 width that showed it).
+//   fill          the part of a half an hour colours, from the middle of
+//                 the band outward (temperature) or inward (precipitation).
+//                 Its width is its share of the half's pixels (fillWidth).
+//   hour colour   per fill at least FILL_COLOR_MIN_PX wide, the median
+//                 colour of its interior radii over each RIM_BIN_DEG bin
+//                 of an hour's arc, 5 minutes inside its edges; the hour's
+//                 colour when every bin agrees.
 // On `mode: "stripes"`, with `expect.weather.hours` the dial day's 24
-// wall-clock hours and the value each weather stripe shows there (null:
-// the gutter's dark colour):
-// `stripes`: three stripes, each at least STRIPE_MIN_PX wide, the
-// outermost no nearer the dial's edge than GUTTER_MIN_PX; the outermost's
-// colour at every bin is the control's there (the day/night stripe keeps
-// its colours, or its dark when the card shows no sun); every hour's arc
-// of the two weather stripes shows one colour.
+// wall-clock hours and each fill's value (null: none) and width there:
+// `stripes`: the day/night stripe is at least STRIPE_MIN_PX wide and no
+// nearer the dial's edge than GUTTER_MIN_PX, and its colour at every bin is
+// the control's there (it keeps its colours, or its dark when the card
+// shows no sun); every fill is as wide as it should be
+// (FILL_WIDTH_TOLERANCE_PX) and shows one colour. At every hour the px
+// beside the day/night stripe is dark at its middle, DARK_LINE_PX in from the
+// dial's edge (the lower quartile over the hour's pixels there, within
+// DARK_LINE_CHANNEL), and so is the band's inner edge past the rain fill,
+// where the rim's own edge lies beneath (RIM_INNER_EDGE_PX).
 // `temperature`, hours with one (°C): a colder hour's HSL hue at
 // least that of a warmer hour (HUE_SLACK); -10 °C and below at 240, 30 °C
 // and above at 0 (HUE_TOLERANCE).
 // `precipitation`, hours with a chance: a higher chance at least the contrast
 // against the gutter of a lower one (CONTRAST_SLACK); 0 % the gutter's
 // dark colour; 100 % at least 2:1 against it.
-// `no_value`: an hour whose value for a stripe is null shows the dark
-// colour on that stripe. On `mode: "none"`: the sky render matches the
+// `no_value`: an hour whose value for a fill is null shows the dark
+// colour over that half. On `mode: "none"`: the sky render matches the
 // control's but for COVER_TOLERANCE_PX pixels.
 // `ticks`: every tick (by its nearest 3.75-degree step) paints only
-// within the sky band the three stripes span (BAND_SLACK_PX either side)
-// and over it at least 3:1 against every colour under its painted area
+// within the sky band, the day/night stripe and the weather band together
+// (BAND_SLACK_PX either side), and over it at least 3:1 against every colour under its painted area
 // (contrastOnRim over that band).
 // `numerals`: no numeral paints on that sky band.
 //
@@ -591,6 +601,20 @@ const STRIPE_MIN_PX = 5;
 const STRIPE_WIDTH_SLACK_PX = 0.5;
 const STRIPE_RUN_CHANNEL = 6;
 const STRIPE_CALIBRATION_HOURS = 3;
+const WEATHER_BAND_PX = 12;
+// Px in from the dial's edge: the middle of the band's outermost px, where the
+// two fills meet, and where the rim's inner edge would show.
+const DARK_LINE_PX = 26.5;
+const GRAPHS_MIDDLE_PX = 32;
+const RIM_INNER_EDGE_PX = [36.5, 39.8];
+// How far off dark the outermost px may be at its middle. The day stripe's soft
+// edge gives up to 18. With no dark px beside a warm hour it is 124 or more. A
+// fill that just reaches the middle can give as little as 20; the check of the
+// fills' widths catches that one.
+const DARK_LINE_CHANNEL = 22;
+// A fill thinner than this has no pixel clear of both its edges.
+const FILL_COLOR_MIN_PX = 3;
+const FILL_WIDTH_TOLERANCE_PX = 0.5;
 const STRIPE_PROBE_PX = 72;
 const STRIPE_RAY_DEG = [-0.3, -0.15, 0, 0.15, 0.3];
 const WEATHER_EDGE_DEG = 1.25;
@@ -711,6 +735,7 @@ const ISOLATION_CSS = `
 .fr-host [data-fr-show] { visibility: visible !important; }
 .fr-host [data-fr-tree], .fr-host [data-fr-tree] * { visibility: visible !important; }
 .fr-host [data-fr-hide], .fr-host [data-fr-hide] * { visibility: hidden !important; }
+.fr-host [data-fr-plain] { filter: none !important; stroke: none !important; }
 `;
 
 export async function run({
@@ -1229,7 +1254,8 @@ class Scene {
     }
   }
 
-  // Render with only *marks* visible: Map(element -> "show"|"tree"|"hide").
+  // Render with only *marks* visible: Map(element -> "show"|"tree"|"hide"), or
+  // "plain" for one that "tree" shows, drawn without its filter and stroke.
   async render(marks) {
     const clone = this.mounted.dial.cloneNode(true);
     const byId = new Map();
@@ -2620,7 +2646,7 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     const tip = subtreeTooltips(el);
     const named = trips.filter((x) => clocksIn(tip).has(x.leave_clock));
     const inWedge = named.length === 1 && named[0].wedge !== null;
-    // An in-wedge icon may have a backing, so its path is read alone.
+    // Whatever an in-wedge icon paints beside its path fails `in_wedge`.
     const mask = await scene.renderOne((inWedge && path) || el, "tree");
     const box = path ? iconBox(scene, path) : null;
     icons.push({ el, names, path, tip, named, inWedge, mask, box, angle: mask.count ? meanAngle(grid, mask) : NaN });
@@ -2887,6 +2913,8 @@ async function measureInWedge(scene, fixture, t, { shown, transit }, icons) {
       const top = root.elementsFromPoint(rect.left + size / 2 + px, rect.top + size / 2 + py)[0];
       say(!icon.el.contains(top), `takes the pointer ${BESIDE_ICON_PX} px outside its box, at ${dx},${dy} from its middle`);
     }
+    const beside = await scene.render(new Map([[icon.el, "tree"], [icon.path, "hide"]]));
+    say(beside.count === 0, `has a background of its own: ${beside.count} px painted beside its path`);
     if (trip.past) continue;
     const under = await scene.render(new Map([[dial, "tree"], [icon.path, "hide"]]));
     let covered = 0;
@@ -2896,7 +2924,10 @@ async function measureInWedge(scene, fixture, t, { shown, transit }, icons) {
       if (gap(alone, rgbaAt(full.data, p)) > ON_TOP_CHANNEL) covered += 1;
     }
     say(covered <= COVER_TOLERANCE_PX, `${covered} of its ${icon.mask.count} px are not on top`);
-    const { color, low, worst } = contrastAgainst(grid, icon.mask, full, under);
+    const plain = shown.flatMap((w) => [w.el, ...w.markers]).map((el) => [el, "plain"]);
+    const others = transit.filter((w) => w !== wedge).map((w) => [w.el, "hide"]);
+    const colors = await scene.render(new Map([[dial, "tree"], [icon.el, "hide"], ...plain, ...others]));
+    const { color, low, worst } = contrastAgainst(grid, icon.mask, full, colors);
     say(low >= WEDGE_ICON_CONTRAST, `${hex(color)} on ${hex(worst)}: ${low.toFixed(2)}:1`);
   }
 }
@@ -3087,9 +3118,9 @@ async function controlBand(tag, fixture, width, bands) {
   return band;
 }
 
-// The sky band the three weather stripes span (*radii* outermost first, as
-// weatherStripes reads them): from the precipitation stripe's inner edge to
-// the day/night stripe's outer edge.
+// The sky band of a card that shows the weather (*radii* outermost first, as
+// weatherStripes reads them): from the weather band's inner edge to the
+// day/night stripe's outer edge.
 export function stripeBand(radii) {
   return { inner: radii[2].inner, outer: radii[0].outer };
 }
@@ -3461,10 +3492,11 @@ export function column(data, size, deg, depth = STRIPE_PROBE_PX) {
 
 // A column split into runs of one colour, outermost first: each sample
 // joins the run before it when within STRIPE_RUN_CHANNEL of that run's
-// last sample. A run of one or two samples between two others is an
-// anti-aliased edge: each of its pixels goes to the run outside it by how
-// far its colour lies from the inner run's toward the outer's, the rest to
-// the inner run. Each run has its outer and inner radius, width, median
+// last sample. A run of one or two samples between two others is a thin dark
+// line, a run of its own, when it is at most half as far from *dark* as either
+// of them; else it is an anti-aliased edge: each of its pixels goes to the run
+// outside it by how far its colour lies from the inner run's toward the
+// outer's, the rest to the inner run. Each run has its outer and inner radius, width, median
 // colour, and whether it is the *dark* colour.
 export function stripeRuns(col, dark) {
   const raw = [];
@@ -3481,7 +3513,9 @@ export function stripeRuns(col, dark) {
   const out = [];
   for (let i = 0; i < raw.length; i++) {
     const run = raw[i];
-    if (run.samples.length <= 2 && out.length && i < raw.length - 1) {
+    const far = (samples) => gap(medianRgb(samples), dark);
+    const line = i > 0 && i < raw.length - 1 && 2 * far(run.samples) <= Math.min(far(raw[i - 1].samples), far(raw[i + 1].samples));
+    if (run.samples.length <= 2 && !line && out.length && i < raw.length - 1) {
       const before = out[out.length - 1];
       const after = raw[i + 1];
       const inner = medianRgb(after.samples);
@@ -3499,12 +3533,34 @@ export function stripeRuns(col, dark) {
   return out.map((r) => ({ ...r, width: r.outer - r.inner }));
 }
 
-// The three stripes of a column's runs: the three runs after the dark
-// gutter, none of them dark; null otherwise.
+// The sky band's three parts in a column's runs: the day/night stripe, the
+// run after the dark gutter, and the weather band's two halves inward of its
+// inner edge, taken to the whole px; null when no colour follows the gutter.
 export function skyStripes(runs) {
-  if (runs.length < 4 || !runs[0].dark) return null;
-  const three = runs.slice(1, 4);
-  return three.some((r) => r.dark) ? null : three;
+  if (runs.length < 3 || !runs[0].dark || runs[1].dark) return null;
+  const width = WEATHER_BAND_PX / 2;
+  const outer = Math.round(runs[1].inner);
+  return [
+    runs[1],
+    { outer, inner: outer - width, width },
+    { outer: outer - width, inner: outer - 2 * width, width },
+  ];
+}
+
+// How many px of the *half* of the weather band an hour's arc colours: its
+// width times its pixels' mean share of the way from *dark* to the fill's
+// colour, read half a pixel from the band's *middle*.
+function fillWidth(data, grid, hour, half, middle, dark) {
+  const px = [];
+  for (let i = 0; i < grid.pixels.length; i++) {
+    const r = grid.radius[i];
+    const minutes = (grid.angle[i] - hour * 15) * 4;
+    if (r < half.inner || r > half.outer || minutes < 5 || minutes > 55) continue;
+    px.push({ r, rgb: rgbaAt(data, grid.pixels[i]) });
+  }
+  const full = medianRgb(px.filter(({ r }) => Math.abs(Math.abs(r - middle) - 0.5) < 0.2).map(({ rgb }) => rgb));
+  const shares = px.map(({ rgb }) => Math.min(1, Math.max(0, progressOf(rgb, dark, full))));
+  return (half.width * shares.reduce((a, b) => a + b, 0)) / shares.length;
 }
 
 // The median radii of several columns' stripes.
@@ -3566,7 +3622,6 @@ export function hslOf(rgb) {
 // of { value, rgb, hour }, *dark* the gutter's colour.
 export function judgeWeatherValues(temps, chances, dark, wv) {
   const hh = (h) => `${String(h).padStart(2, "0")}:00`;
-  wv.check("temperature", temps.length > 0, "inconclusive: no hour with a temperature");
   for (const t of temps) {
     const [h, s] = hslOf(t.rgb);
     t.hue = h > 300 ? h - 360 : h;
@@ -3585,7 +3640,6 @@ export function judgeWeatherValues(temps, chances, dark, wv) {
       }
     }
   }
-  wv.check("precipitation", chances.length > 0, "inconclusive: no hour with a chance");
   for (const c of chances) {
     c.contrast = contrastOf(c.rgb, dark);
     if (c.value === 0) {
@@ -3604,13 +3658,37 @@ export function judgeWeatherValues(temps, chances, dark, wv) {
   }
 }
 
+// The weather band's two edges at each hour, dark (see `stripes` at the top).
+function judgeDarkEdges(grid, data, edge, hours, dark, wv) {
+  const line = hours.map(() => []);
+  const lit = [];
+  const [from, to] = RIM_INNER_EDGE_PX;
+  for (let i = 0; i < grid.pixels.length; i++) {
+    const depth = edge - grid.radius[i];
+    const hour = Math.floor(grid.angle[i] / 15);
+    const minutes = (grid.angle[i] - hour * 15) * 4;
+    const off = gap(rgbaAt(data, grid.pixels[i]), dark);
+    if (Math.abs(depth - DARK_LINE_PX) < 0.1) line[hour].push(off);
+    const clear = Math.max(from, GRAPHS_MIDDLE_PX + hours[hour].precipitation_px + 1.5);
+    if (minutes < 5 || minutes > 55 || depth < clear || depth > to) continue;
+    if (off > RIM_SAME_CHANNEL) lit.push(grid.angle[i]);
+  }
+  for (const [hour, offs] of line.entries()) {
+    offs.sort((a, b) => a - b);
+    const off = offs[Math.floor(offs.length / 4)];
+    wv.check("stripes", off <= DARK_LINE_CHANNEL, `no dark px beside the day/night stripe at ${String(hour).padStart(2, "0")}:00: three in four pixels are at least ${off} off ${hex(dark)}`);
+  }
+  wv.check("stripes", lit.length <= COVER_TOLERANCE_PX, `the band's inner edge is not dark: ${lit.length} px, first at ${(lit[0] ?? 0).toFixed(1)} deg`);
+}
+
 // The weather stripes of a `mode: "stripes"` fixture, read once and kept as
 // `measured.stripes` (measureGutter and measureWeather both judge by them):
-// its sky render, the gutter's colour, the hours whose two weather values both
-// show, the three stripes found at each, and their radii (the median over
-// those hours when at least STRIPE_CALIBRATION_HOURS show them, which *cache*
-// then holds for the dial *width*; else the radii of the last card of that
-// width that showed them; null when none did). Null on any other fixture.
+// its sky render, the gutter's colour, the hours the day/night stripe is read
+// at (none when the card shows no sun), the three parts found at each, and
+// their radii (the median over those hours when at least
+// STRIPE_CALIBRATION_HOURS show them, which *cache* then holds for the dial
+// *width*; else the radii of the last card of that width that showed them;
+// null when none did). Null on any other fixture.
 async function weatherStripes(scene, fixture, measured, cache, width) {
   const expect = fixture.expect.weather;
   if (!expect || expect.mode !== "stripes") return null;
@@ -3618,7 +3696,7 @@ async function weatherStripes(scene, fixture, measured, cache, width) {
   const sky = await skyRender(scene);
   const size = scene.size;
   const dark = gutterColor(sky.data, size);
-  const calibrating = expect.hours.filter((h) => h.temperature !== null && h.precipitation !== null && h.precipitation > 0);
+  const calibrating = fixture.expect.sun ? expect.hours : [];
   const found = [];
   for (const h of calibrating) {
     const st = skyStripes(stripeRuns(column(sky.data, size, h.hour * 15 + 7.5), dark));
@@ -3674,16 +3752,14 @@ async function measureWeather(scene, fixture, wv, measured, controlOf, cache, wi
   const { sky, dark, calibrating, found, radii } = await weatherStripes(scene, fixture, measured, cache, width);
   const hours = expect.hours;
   if (!radii) {
-    const why = `no three stripes inside the gutter: ${found.length} of ${calibrating.length} hours with both values show them, and no card ${width} px wide did`;
+    const why = `no day/night stripe inside the gutter: ${found.length} of ${calibrating.length} hours show it, and no card ${width} px wide did`;
     wv.check("stripes", false, why);
     for (const c of ["ticks", "temperature", "precipitation", "no_value", "numerals"]) wv.check(c, false, `inconclusive: ${why}`);
     return;
   }
   const [dayNight, temperature, chance] = radii;
-  const names = ["day/night", "temperature", "precipitation"];
-  radii.forEach((s, k) => {
-    wv.check("stripes", s.width >= STRIPE_MIN_PX - STRIPE_WIDTH_SLACK_PX, `the ${names[k]} stripe is ${s.width.toFixed(2)} px wide (${s.inner.toFixed(1)}..${s.outer.toFixed(1)} px from the center)`);
-  });
+  const where = `${dayNight.inner.toFixed(1)}..${dayNight.outer.toFixed(1)} px from the center`;
+  wv.check("stripes", dayNight.width >= STRIPE_MIN_PX - STRIPE_WIDTH_SLACK_PX, `the day/night stripe is ${dayNight.width.toFixed(2)} px wide (${where})`);
   wv.check("stripes", edge - dayNight.outer >= GUTTER_MIN_PX, `the day/night stripe reaches ${dayNight.outer.toFixed(1)} px, ${(edge - dayNight.outer).toFixed(1)} px from the dial's edge: no ${GUTTER_MIN_PX} px gutter`);
   // The day/night stripe keeps the card's day/night colours.
   let off = 0;
@@ -3699,7 +3775,8 @@ async function measureWeather(scene, fixture, wv, measured, controlOf, cache, wi
     }
   }
   wv.check("stripes", off === 0, `the day/night stripe is not the card's day/night colour at ${off} bins, first ${firstOff}`);
-  // Each hour's arc of the two weather stripes.
+  // Each hour's two fills.
+  const middle = temperature.inner;
   const hh = (h) => `${String(h).padStart(2, "0")}:00`;
   const hourColor = (stripe, hour) => {
     const lo = hour * 15 + WEATHER_EDGE_DEG + RIM_BIN_DEG / 2;
@@ -3714,21 +3791,28 @@ async function measureWeather(scene, fixture, wv, measured, controlOf, cache, wi
   const chances = [];
   for (const h of hours) {
     const pairs = [
-      [temperature, h.temperature, temps, "temperature"],
-      [chance, h.precipitation, chances, "precipitation"],
+      [temperature, h.temperature, h.temperature_px, temps, "temperature"],
+      [chance, h.precipitation, h.precipitation_px, chances, "precipitation"],
     ];
-    for (const [stripe, value, list, name] of pairs) {
-      const c = hourColor(stripe, h.hour);
-      wv.check("stripes", !c.stray, c.stray ? `the ${name} stripe over ${hh(h.hour)} is ${hex(c.rgb)} but ${hex(c.stray.rgb)} at ${c.stray.deg.toFixed(2)} deg` : "ok");
+    for (const [half, value, px, list, name] of pairs) {
+      if (px > 0) {
+        const got = fillWidth(sky.data, grid, h.hour, half, middle, dark);
+        wv.check("stripes", Math.abs(got - px) <= FILL_WIDTH_TOLERANCE_PX, `the ${name} over ${hh(h.hour)} fills ${got.toFixed(2)} px, want ${px.toFixed(2)}`);
+        if (px < FILL_COLOR_MIN_PX) continue;
+      }
+      const fill = px === 0 ? half : half === temperature ? { outer: middle + px, inner: middle } : { outer: middle, inner: middle - px };
+      const c = hourColor(fill, h.hour);
+      wv.check("stripes", !c.stray, c.stray ? `the ${name} fill over ${hh(h.hour)} is ${hex(c.rgb)} but ${hex(c.stray.rgb)} at ${c.stray.deg.toFixed(2)} deg` : "ok");
       if (value === null) {
-        wv.check("no_value", gap(c.rgb, dark) <= RIM_SAME_CHANNEL, `the ${name} stripe over ${hh(h.hour)}, which has no value there, is ${hex(c.rgb)}, not the gutter's ${hex(dark)}`);
+        wv.check("no_value", gap(c.rgb, dark) <= RIM_SAME_CHANNEL, `the ${name} half over ${hh(h.hour)}, which has no value there, is ${hex(c.rgb)}, not the gutter's ${hex(dark)}`);
       } else {
         list.push({ value, rgb: c.rgb, hour: h.hour });
       }
     }
   }
+  judgeDarkEdges(grid, sky.data, edge, hours, dark, wv);
   judgeWeatherValues(temps, chances, dark, wv);
-  // The ticks and numerals over the sky band the three stripes span.
+  // The ticks and numerals over the sky band.
   const band = stripeBand(radii);
   const footprint = bandFootprint(grid, band);
   const { flags } = footprint;

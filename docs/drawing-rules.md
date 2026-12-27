@@ -43,12 +43,19 @@ tests in `tests/` check these rules.
     `transit_entities`. A trip whose box would overlap an icon that already
     sits in a wedge gets its icon in the gutter.
   - **On top:** the icon lies over the event wedges, their glow, the bars and
-    the continuation arrows, and event labels keep clear of its box. The box
-    is filled with the dial's dark color, so the icon is well over 3:1
-    against whatever lies under it. The red hour hand and the all-day badges
-    may lie over it.
-  - **Past trips:** once the trip's event has started, the icon and its box
-    are at 35% opacity, as the wedge is, and may have less contrast.
+    the continuation arrows, and event labels keep clear of its box. The red
+    hour hand and the all-day badges may lie over it.
+  - **No background:** what lies under the icon shows around and between its
+    lines. The icon is 3.5:1 against the orange of its wedge and at least
+    4.5:1 against an event or a bar over that wedge. It is faint over white (a
+    current event's glow, an arrow's outline) and may be fainter where the
+    wedges of several trips overlap.
+  - **Short events:** on a small dial the icon's box may cover a short event
+    completely, a zero-duration event's bar included. The event then shows
+    only between the icon's lines, and pointing at it or pressing it there
+    shows the trip.
+  - **Past trips:** once the trip's event has started, the icon is at 35%
+    opacity, as the wedge is, and may have less contrast.
 - **In the gutter:** an icon that doesn't sit in its wedge is 14 px across and
   sits in the gutter (see [Sun](#sun)), beside the sun markers, at its leave
   time, or at 00:00 when the leave time is on the day before. It is well over
@@ -98,7 +105,7 @@ tests in `tests/` check these rules.
 - **Midnight:** the card checks the clock every 10 seconds. Within a minute
   of midnight, while the card stays open, the dial moves to the new day and
   asks every calendar for it; the sun markers, the rim, the weather
-  stripes and marks, the travel wedges and the travel icons follow the new
+  graphs and marks, the travel wedges and the travel icons follow the new
   day too.
   A card shown again after midnight (after a view switch, say) moves to the
   new day as soon as it is back on the page.
@@ -316,26 +323,45 @@ tests in `tests/` check these rules.
   weather_entity: weather.home
   ```
 
-- **Stripes:** while the forecast holds an hour of the dial's day that has
-  not ended, the 18 px rim splits into three 6 px stripes, outermost
-  first: day and night (as in [Sun](#sun)), temperature and chance of
-  precipitation. Each forecast hour colors its hour's arc of the two
-  weather stripes, from the hour's start to its end. An hour that has
-  ended (once the next hour starts), an hour the forecast does not cover,
-  the hour skipped when daylight saving starts, and an hour whose value is
-  missing or not a number show the gutter's dark color on that stripe.
-  When daylight saving ends, the repeated hour shows the later of its two
-  forecast hours. The tick marks paint over the stripes.
-- **Temperature:** the hue runs from blue (240°) at −10 °C and below to
+- **Weather band:** while the forecast holds an hour of the dial's day that
+  has not ended, day and night (as in [Sun](#sun)) keep only the outer 6 px of
+  the 18 px rim. The inner 12 px are the weather band, which shows two graphs
+  drawn as widths. Both start at the band's middle, 6 px from either edge: the
+  temperature fills outward, toward the day and night colors, and the chance
+  of precipitation fills inward, toward the numerals. Each forecast hour fills
+  its hour's arc, from the hour's start to its end. The rest of the band shows
+  the gutter's dark color, never the day and night colors. The tick marks
+  paint over the band. It has no details of its own, and the card shows no
+  legend.
+- **Dark line:** the band's outermost 1 px, beside the day and night colors,
+  is always dark. At 15 to 22 °C the temperature color is an olive yellow, and
+  without the line it would look like part of the gold day stripe.
+- **Shown hours:** the graphs show the forecast hours of the dial's day that
+  have not ended. An hour that has ended (once the next hour starts), an hour
+  the forecast does not cover and the hour skipped when daylight saving starts
+  fill nothing. When daylight saving ends, the repeated hour shows the later
+  of its two forecast hours.
+- **Temperature width:** the coldest of the shown hours fills 1 px and the
+  warmest 5 px, with the others evenly in between: with 5 °C and 15 °C as the
+  two ends, 10 °C fills 3 px. So the width compares the hours with each other;
+  the color tells how warm it is. When an hour ends or a new forecast arrives,
+  the ends may change, and the widths with them. When every shown hour has the
+  same temperature, or only one hour has any, it fills 5 px. The earlier of
+  two repeated hours doesn't count.
+- **Precipitation width:** 100 % fills 6 px, 50 % fills 3 px and 0 % nothing.
+- **Missing values:** a value that is missing or not a number fills nothing,
+  and a missing temperature doesn't count as the coldest or the warmest. The
+  hour's other value still shows.
+- **Temperature color:** the hue runs from blue (240°) at −10 °C and below to
   red (0°) at 30 °C and above, evenly in between: −5 °C is a mid blue,
   0 °C teal, 10 °C green, 20 °C olive yellow. Every temperature color has
   the same brightness (a relative luminance of 0.11), so each tick keeps at
   least 4:1 against it. A `temperature_unit` of °F is converted to °C
   first.
-- **Precipitation:** 0 % shows the gutter's dark color, and the color
-  brightens toward a steel blue (`#36709a`, 2.9:1 against the gutter) at
+- **Precipitation color:** the color brightens from the gutter's dark color
+  at 0 % toward a steel blue (`#36709a`, 2.9:1 against the gutter) at
   100 %, so a higher chance always stands out more. Chances below 0 % or
-  above 100 % count as 0 % and 100 %.
+  above 100 % count as 0 % and 100 %, for the width too.
 - **Marks:** each forecast hour of the dial's day that has not ended and
   starts at 00:00, 03:00, 06:00, 09:00, 12:00, 15:00, 18:00 or 21:00 shows
   a weather mark in the gutter at its hour: the condition's icon, 14 px
@@ -378,7 +404,7 @@ tests in `tests/` check these rules.
   `unavailable`, when subscribing fails, or when the forecast holds no hour
   of the day that has not ended, the rim shows day and night alone, as
   without the option, no weather mark shows, and the card shows no error.
-  With `show_sun: false` the weather stripes and marks keep their places
+  With `show_sun: false` the weather graphs and marks keep their places
   and the day and night stripe stays dark.
 - **Forecast subscription:** Home Assistant no longer keeps forecasts in the
   entity's attributes, so the card subscribes to them
