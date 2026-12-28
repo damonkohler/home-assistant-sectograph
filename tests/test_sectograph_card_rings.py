@@ -40,7 +40,6 @@ HUE_TOLERANCE_DEG = 10.0
 HUE_DEFINED_SATURATION = 0.1
 MIN_SATURATION = 0.35
 MARKER_MAX_CONTRAST = 1.25
-TRANSIT_FILL = "#d68f3a"
 
 
 def render(
@@ -387,46 +386,6 @@ def test_past_wedges_in_every_ring_are_darker_and_neighbors_stay_distinct(
 
 
 # ---------------------------------------------------------------------------
-# In-progress emphasis, the same in every ring
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("fixture", "during"),
-    [(fx.NESTED, at(11)), (fx.INNER_SHORT, at(10, 40))],
-    ids=["nested", "inner_ring_short"],
-)
-def test_in_progress_emphasis_is_the_same_in_every_ring(
-    fixture: fx.Fixture, during: str
-) -> None:
-    """With events in progress in several rings at once, each in-progress wedge
-    carries the same visual emphasis (see ``terms.emphasis_declarations``)
-    whatever its hue and ring, and no upcoming or past wedge carries it."""
-    rendered = render(fixture, (fixture.now, during, at(23, 30)))
-    in_progress: list[rt.Wedge] = []
-    others: list[rt.Wedge] = []
-    for frame in rendered.frames:
-        for t in fixture.placement.wedges:
-            wedge = frame.wedge(t.summary)
-            if t.state_at(frame.now) == "in_progress":
-                in_progress.append(wedge)
-            else:
-                others.append(wedge)
-    assert len(in_progress) == len(fixture.placement.wedges)
-    in_rings = {w.ring for w in in_progress}
-    assert None not in in_rings and len(in_rings) >= 3, (
-        f"in-progress wedges are not in several rings: {in_rings}"
-    )
-    emphasis = terms.emphasis_declarations(
-        [w.signature() for w in in_progress], [w.signature() for w in others]
-    )
-    assert emphasis, (
-        "no visual declaration is shared by every in-progress wedge and "
-        f"absent from upcoming and past ones: {in_progress[0].signature()}"
-    )
-
-
-# ---------------------------------------------------------------------------
 # The continuation marker in a ring
 # ---------------------------------------------------------------------------
 
@@ -570,25 +529,6 @@ def test_a_card_with_overflow_renders_without_error(
     rendered = render(fixture, day_frames(fixture))
     assert console_errors(rendered) == []
     assert all(len(frame.dials) == 1 for frame in rendered.frames)
-
-
-# ---------------------------------------------------------------------------
-# Transit wedges keep their colour and opacity
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("now", "opacity"), [(at(8), 0.7), (at(11), 0.35)], ids=["upcoming", "past"]
-)
-def test_transit_wedges_keep_their_color_and_opacity_beside_rings(
-    now: str, opacity: float
-) -> None:
-    """A transit wedge overlapping an event keeps the orange fill and its
-    opacity (0.7, or 0.35 once its window has passed)."""
-    frame = render(fx.TRANSIT_OVERLAP, (now,)).frames[0]
-    (transit,) = frame.transit_wedges
-    assert transit.paint.fill == rt.parse_color(TRANSIT_FILL)
-    assert transit.paint.opacity == pytest.approx(opacity)
 
 
 # ---------------------------------------------------------------------------
@@ -794,19 +734,12 @@ def test_an_all_day_badge_lets_the_pointer_reach_the_wedges_under_it() -> None:
     assert frame.cascade.computed(badge).value("pointer-events") == "none"
 
 
-def test_all_day_badges_keep_their_rendering_beside_rings() -> None:
-    """An all-day event beside overlapping timed events keeps its badge (label,
-    background, white border and text) and takes no ring; the timed events take
-    the rings placement gives them."""
+def test_an_all_day_event_beside_rings_keeps_its_badge() -> None:
+    """An all-day event beside overlapping timed events keeps its badge and
+    takes no ring; the timed events take the rings placement gives them."""
     frame = render(CHAIN_WITH_ALL_DAY).frames[0]
     (badge,) = frame.all_day_badges
-    computed = frame.cascade.computed(badge)
-    _, background = rt.background_of(computed)
     assert badge.text() == "Fixture Holiday"
-    assert background is not None
-    assert rt.parse_color(background) == rt.parse_color("#58afe4")
-    assert computed.value("border") == "1px solid white"
-    assert computed.value("color") == "white"
     assert frame.wedges_for("Fixture Holiday") == []
     assert rings_shown(frame, CHAIN_WITH_ALL_DAY) == rings_expected(fx.CHAIN)
 

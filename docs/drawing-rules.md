@@ -4,6 +4,41 @@ What the Sectograph card draws, exactly: where each part sits, which
 color it takes, and what it does when there is no room or no data. The
 tests in `tests/` check these rules.
 
+Sizes are CSS pixels. Contrasts are WCAG contrasts, against the dial at the
+place where the color shows.
+
+## Dial
+
+- **Surface:** the dial is a dark disc, up to 380 px across, whatever the
+  theme: a radial gradient from `#23252c` at the center to `#141519` at the
+  edge.
+- **From the edge inward:**
+
+  | Part | Place |
+  | --- | --- |
+  | Gutter, with the edge icons | the outer 20 px |
+  | Day and night line, 5 px wide | its middle 23 px in from the edge |
+  | Weather graphs | outward and inward from a circle 32 px in |
+  | Hour numbers | their middles on a circle 51 px in |
+  | Rings, with the events and trips | from 64 px in to 50 px from the center |
+  | Center | the inner 45 px |
+
+- **Center:** a near-black disc (`#0e0f12`) shows the time in 26 px medium
+  weight and below it the weekday and the day of the month in 12 px gray
+  (8:1).
+- **Day ring:** a ring 3 px wide around the disc fills with the day: coral
+  (`#ff5b50`) from the top clockwise to the present time, gray for the rest. In
+  the first minute after midnight it is gray but for a round coral dot at the
+  top.
+- **Hand:** a coral line 2 px wide with a dark edge of 1 px on either side runs
+  from the day ring to the day and night line's circle at the present time, and
+  ends there in a dot 4.6 px across, also when no line shows. The hand lies over
+  the events and the icons in their wedges. Its dot ends where the gutter
+  begins, so it never covers an icon there.
+- **Numbers:** every hour shows its number, upright, in three steps: 0, 6, 12
+  and 18 in 16 px and white; 3, 9, 15 and 21 in 13 px and light gray (10:1); the
+  other hours in 10 px and gray (5.5:1).
+
 ## Travel time
 
 - **Sensors:** list the leave-time sensors a card should show under
@@ -24,43 +59,50 @@ tests in `tests/` check these rules.
   ```
 
 - **Wedges:** each sensor whose window, from its leave time to its
-  `event_start_time`, shares part of the dial's day shows one orange wedge
-  over that part, beneath the events. Overlapping windows each show their
-  own wedge.
+  `event_start_time`, shares part of the dial's day shows one wedge over
+  that part, in solid orange-brown (`#a8702f`), beneath the events. Its shape is
+  that of the events' wedges (see [Wedges](#wedges)).
+- **Overlapping trips** each show their own wedge, the longer one under the
+  shorter, by the parts of their windows that are on the dial. The wedge on top
+  hides what is under it and has a dark edge of 1 px around it, so the two stay
+  apart without a brighter color. Trips with the same window look like one.
+- **Under an event** a trip doesn't show. The event has a dark edge of 1 px
+  around it there, or its white outline while it is in progress.
+- **Past trips:** once the trip's event has started, its wedge is at 35%
+  opacity. The dial shows through it, not a trip under it.
 - **Travel icons:** each trip also gets an icon, in its wedge when it fits
   there, else in the gutter. The icon shows the sensor's `travel_mode`: a
   car (`mdi:car`) for `drive`, a bus (`mdi:bus`) for `transit`, a walker
   (`mdi:walk`) for `walk` and a bicycle (`mdi:bicycle`) for `bicycle`. Any
   other mode, `unknown` or no mode shows the generic `mdi:map-marker-path`.
   The icons are pale orange (`#ffe4c4`).
-- **In the wedge:** the icon's box is 12 px across. It sits at the middle
-  angle of the wedge, as far as the wedge lies on the dial's day, with its
-  outer side 1 px inside the wedge's outer edge.
-  - **Fit:** the box must be at least 1 px from both sides of the wedge. On a
-    380 px dial that takes a trip of about 29 minutes, on a 280 px dial one of
-    about 51.
+- **In the wedge:** the icon is 10 px across and level. Its middle is at the
+  middle angle of the wedge, as far as the wedge lies on the dial's day, and
+  10 px inside the wedge's outer edge.
+  - **Fit:** a circle of 10 px around the icon's middle must be at least 2 px
+    from both sides of the wedge. On a 380 px dial that takes a trip of about 28
+    minutes, on a 280 px dial one of about 49.
   - **Order:** trips take their places by leave time, then by their place in
     `transit_entities`. A trip whose box would overlap an icon that already
     sits in a wedge gets its icon in the gutter.
-  - **On top:** the icon lies over the event wedges, their glow, the bars and
-    the continuation arrows, and event labels keep clear of its box. The red
-    hour hand and the all-day badges may lie over it.
+  - **On top:** the icon lies over the event wedges, their outlines, the bars
+    and the continuation arrows, and event names keep clear of its box. The
+    hand and the all-day badges may lie over it.
   - **No background:** what lies under the icon shows around and between its
-    lines. The icon is 3.5:1 against the orange of its wedge and at least
-    4.5:1 against an event or a bar over that wedge. It is faint over white (a
-    current event's glow, an arrow's outline) and may be fainter where the
-    wedges of several trips overlap.
+    lines. The icon is 3.4:1 against the wedges of trips, also where they
+    overlap, and at least 3.8:1 against an event or a bar over them. It is faint
+    over white (a current event's outline, the edge of a bar or an arrow).
   - **Short events:** on a small dial the icon's box may cover a short event
     completely, a zero-duration event's bar included. The event then shows
     only between the icon's lines, and pointing at it or pressing it there
     shows the trip.
-  - **Past trips:** once the trip's event has started, the icon is at 35%
-    opacity, as the wedge is, and may have less contrast.
+  - **Past trips:** the icon of a past trip is at 35% opacity, as its wedge
+    is, and may have less contrast.
 - **In the gutter:** an icon that doesn't sit in its wedge is 14 px across and
   sits in the gutter (see [Sun](#sun)), beside the sun markers, at its leave
-  time, or at 00:00 when the leave time is on the day before. It is well over
-  3:1 against the gutter's dark color, and covers no part of the rim and no
-  numeral, wedge, label or sun marker. The next two rules are only about these
+  time, or at 00:00 when the leave time is on the day before. It is 14:1
+  against the gutter, and covers no part of the day and night line and no
+  number, wedge, name or sun marker. The next two rules are only about these
   icons.
 - **Merging:** icons in the gutter whose boxes overlap, directly or through a
   chain of overlapping icons, show as one icon at the leave time of the
@@ -104,9 +146,9 @@ tests in `tests/` check these rules.
 
 - **Midnight:** the card checks the clock every 10 seconds. Within a minute
   of midnight, while the card stays open, the dial moves to the new day and
-  asks every calendar for it; the sun markers, the rim, the weather
-  graphs and marks, the travel wedges and the travel icons follow the new
-  day too.
+  asks every calendar for it; the sun markers, the day and night line, the
+  weather graphs and marks, the travel wedges and the travel icons follow the
+  new day too.
   A card shown again after midnight (after a view switch, say) moves to the
   new day as soon as it is back on the page.
 - **Refresh:** the card asks its calendars again every 14 minutes, so a
@@ -127,7 +169,7 @@ tests in `tests/` check these rules.
   failure.
 - **Selection:** when the events change, the text shown by pressing a wedge,
   a "+N" mark, a sun marker, the alarm icon, a travel icon, a weather mark
-  or a transit wedge is hidden, so
+  or a trip's wedge is hidden, so
   it never lists an event the dial no longer shows. A change to a
   leave-time sensor alone does not hide it.
 - **All-day events** come from Home Assistant with date-only bounds, read
@@ -142,109 +184,146 @@ tests in `tests/` check these rules.
   ring that holds no event it overlaps. Two events overlap when each starts
   before the other ends, so back-to-back events share a ring, and a day
   without overlaps uses one ring.
-- **Up to four rings** share the band between the center time display and
-  the hour numerals, which stay uncovered. The rings follow the dial's
+- **Up to four rings** share the band between the center and the hour
+  numbers, which stay uncovered, 2 px apart. The rings follow the dial's
   width. On a 380 px dial that band is 76 px deep, on a 280 px dial 26 px,
-  so labels in two or more rings truncate or hide sooner on a narrow dial.
+  so names in two or more rings are cut or left out sooner on a narrow dial.
   Below about 250 px the innermost of four rings starts to slip under the
-  center display.
+  center.
 - **Overflow:** an event that finds all four rings taken shows no wedge.
   Instead the innermost ring shows a "+N" mark for each run of such events
   (overflow events that touch or overlap form one run), where N is the
   number of events in it. Hovering over the mark lists their summaries.
   Marks of runs close together (or on either side of midnight) move apart
   along the ring, so no mark covers another.
-- **Labels** run along the radius or curve along the arc, on one line or
-  more (up to six). A label is centered between its ring's inner and
-  outer edge, and stays inside its wedge, clear of "+N" marks,
-  continuation arrows, zero-duration bars and the travel icons that sit in
-  their wedges. It shows the whole summary
-  (runs of spaces shown as one) when that fits. Otherwise it shows the
-  longest start of the summary, at least three characters, that fits with
-  an ellipsis. Either way it takes as few lines as that text needs.
-  A label curves along the arc only when that shows more of the summary
-  than a label along the radius does; when both show the same, it stays
-  along the radius. A curved line spans at most half the dial.
-- **Lines** break only at spaces. Every line but the last holds whole
-  words, so a word too long for its line ends the label with an
-  ellipsis, and nothing follows it. A label along the radius sets its
-  lines side by side, like ordinary text turned to follow the radius. A
-  curved label sets them on circles one inside the next, all centered on
-  the same angle, at least a line apart, the outermost and innermost as
-  far out and in from the ring's middle. They are evenly spaced, a line
-  apart or spread further toward the ring's edges when the longer outer
-  circles then hold more of the summary. With three lines or more, a line
-  between the outermost and innermost may also sit off even spacing, when
-  its circle there holds more of the summary (a longer circle further
-  out, or one clear of a continuation arrow or a travel icon). The first
-  line is on the side the letters' tops point to.
-- **Reading direction:** a label along the radius runs from the center
-  outward on the right half of the dial (before 12:00) and from the rim
-  inward on the left half (from 12:00 on). A curved label on the top half
-  (from 18:00 to before 06:00) runs clockwise with its letters' tops
-  toward the rim; on the bottom half (from 06:00 to before 18:00) it runs
-  counter-clockwise with their tops toward the center. So no label is
-  upside down.
-- **Hidden labels:** a wedge with no room even for three characters and
-  an ellipsis, either way, shows no label, nor does an event with an
-  empty summary. Hovering over a wedge shows the event's full summary,
-  and pressing a wedge or a "+N" mark shows the summaries below the dial
-  (press again to hide them). An all-day badge lets the pointer through
-  to the wedges under it.
+- **Names:** each event's wedge shows its summary (runs of spaces shown as one)
+  in white, in medium weight, bold while the event is in progress. The text has
+  the largest of these sizes that fits:
+
+  | Text | Line | To the inner and outer edge | To the sides |
+  | --- | --- | --- | --- |
+  | 12 px | 14 px | 4 px | 2 px |
+  | 11 px | 13 px | 4 px | 2 px |
+  | 10 px | 12 px | 4 px | 2 px |
+  | 9 px | 10.5 px | 2.5 px | 1.5 px |
+  | 8 px | 9.5 px | 2.5 px | 1.5 px |
+
+  The last two columns are the least room around the lines, measured on the wedge
+  as drawn. The white outline of an event in progress counts as the wedge's edge.
+  The lines stay inside the round corners, and clear of "+N" marks, continuation
+  arrows, zero-duration bars and the travel icons that sit in wedges.
+- **Upright names:** a name is upright when all of it fits that way, on one to
+  three level lines, centered under each other, as near to the middle of the
+  wedge as they fit. It takes the largest size that fits, then the fewest lines.
+- **Names along the wedge:** a name that doesn't fit upright runs along the
+  radius or curves along the ring, on up to six lines, in the middle between its
+  ring's inner and outer edge. It takes the largest size at which all of it fits
+  either way, and runs along the radius when both ways fit at that size. A curved
+  line spans at most half the dial.
+- **Cut names:** a name that fits in neither way ends in an ellipsis. It runs
+  along the radius or the ring, at the size and the way that show the most
+  characters, and at the larger size when two show as many. A wedge with no room
+  even for three characters and an ellipsis shows no name, nor does an event with
+  an empty summary.
+- **Lines** break only at spaces. Every line but the last holds whole words, so
+  a word too long for its line ends the name with an ellipsis, and nothing
+  follows it. Lines along the radius lie side by side, like ordinary text turned
+  to follow the radius. Curved lines lie on circles one inside the next, all
+  centered on the same angle, at least a line apart, the outermost and innermost
+  as far out and in from the ring's middle. The lines between are evenly spaced,
+  or where their circles hold more of the name. The first line is on the side the
+  letters' tops point to.
+- **Reading direction:** a name along the radius runs from the center outward on
+  the right half of the dial (before 12:00) and from the edge inward on the left
+  half (from 12:00 on). A curved name on the top half (from 18:00 to before
+  06:00) runs clockwise with its letters' tops toward the edge; on the bottom
+  half (from 06:00 to before 18:00) it runs counter-clockwise with their tops
+  toward the center. So no name is upside down.
+- **Steady names:** a name keeps its place, size and direction as the clock
+  moves. It is laid out again only when its text, its wedge, the start or end of
+  its event's progress, the dial's width, the font or something around it
+  changes.
+- **Full summaries:** hovering over a wedge shows the event's full summary, and
+  pressing a wedge or a "+N" mark shows the summaries below the dial (press again
+  to hide them). An all-day badge lets the pointer through to the wedges under
+  it.
 - **Zero-duration events** show as a thin bar across their ring at their
-  time. Bars at the same moment, or minutes apart, split the ring's width
-  between them, the earliest innermost. A wedge that starts or ends at a
-  bar is cut back along the bar, and the bar narrows beside a very short
-  wedge, so no two shapes in a ring cover each other. A wedge too short to
-  stay 2 px wide even beside the narrowest bars is not cut: it keeps its
-  full span in the outer third of its ring, and the bars beside it shrink
-  into the inner two thirds, together with every bar that shares the
-  ring's width with them.
+  time, in the event's color with a thin white edge. Bars at the same moment, or
+  minutes apart, split the ring's width between them, the earliest innermost. A
+  wedge that starts or ends at a bar is cut back along the bar, and the bar
+  narrows beside a very short wedge, so no two shapes in a ring cover each
+  other. A wedge too short to stay 2 px wide even beside the narrowest bars is
+  not cut: it keeps its full span in the outer third of its ring, and the bars
+  beside it shrink into the inner two thirds, together with every bar that
+  shares the ring's width with them.
 - **Very short events** widen to at least 2 px at the ring's inner edge,
   but only into free room, never onto the event beside them.
+- **"+N" marks** are near-black discs with a white edge of 1 px and white text.
+  Where the disc is smaller than its text, on a small dial, the text has a
+  near-black edge of its own.
 - **Past midnight:** an event that continues past midnight ends in an
-  arrowhead outlined in white, inside its own wedge.
-- **Transit wedges** span all the rings, beneath the events. The travel
+  arrowhead in its own color with a thin white edge, inside its own wedge.
+- **Trips' wedges** span all the rings, beneath the events. The travel
   icons in them lie above the events (see [Travel time](#travel-time)).
+
+## Wedges
+
+- **Corners:** the wedges of events and trips have round corners of 8 px, less
+  where a wedge has no room for that: a corner takes at most half of the ring's
+  depth and half of the wedge's width.
+- **Gaps:** wedges that meet at one time, in a ring or a trip and an event, lie
+  2 px apart, as do an event that ends at midnight and one in its ring that
+  starts at the midnight before. Each gives 1 px, along the whole of its side.
+  Wedges that nearly meet give only what is missing to 2 px at the ring's inner
+  edge. Two trips that meet have the dark edge of 1 px between them instead.
+- **Short wedges:** a gap never leaves a wedge narrower than 2 px at its outer
+  edge, and takes nothing from one that is narrower already. The wedge beside it
+  gives no more than its own 1 px.
+- **Measured before:** the travel icons' places and the least widths of very
+  short events go by the wedge before its gaps and its round corners.
+- **In progress:** a white outline of 1.5 px lies along the wedge's edge, inside
+  it. On a wedge under 6 px wide at its outer edge the outline lies outside the
+  color, so that enough of the color shows, and may cover the edge of the wedge
+  beside it.
 
 ## Sun
 
-- **Gutter:** the outermost 20 px of the dial is the gutter, a band in the
-  dial's own dark color (`#252526`) with no rim color, whatever the theme.
-  The sun markers, the alarm icon, the travel icons that don't sit in their
-  wedges and the weather marks sit in it, centered across it, so nothing
-  colored is ever behind them.
-  The rim, the tick marks, the hour numerals and the rings all lie inward
-  of it, and the red hour hand stops at the rim's outer edge, so it never
-  covers an icon in the gutter.
-- **Which way up:** every icon on the dial follows one rule. When the time
-  it marks is after 06:00 and before 18:00, it is turned a half turn in
-  place, so its top points toward the dial's center. At any other time, 06:00
-  and 18:00 included, its top points toward the edge. So an icon that sits
-  at its time is never upside down. A travel icon in its wedge marks the
-  wedge's middle. One in the gutter marks its leave time, or 00:00 when that
+- **Gutter:** the outermost 20 px of the dial is the gutter, which shows only
+  the dial's own surface. The sun markers, the alarm icon, the travel icons that
+  don't sit in their wedges and the weather marks sit in it, centered across it,
+  so nothing colored is ever behind them. Everything else on the dial lies
+  inward of it.
+- **Which way up:** every icon in the gutter follows one rule. When the time it
+  marks is after 06:00 and before 18:00, it is turned a half turn in place, so
+  its top points toward the dial's center. At any other time, 06:00 and 18:00
+  included, its top points toward the edge. So an icon that sits at its time is
+  never upside down. A travel icon there marks its leave time, or 00:00 when that
   is on the day before, and a merged one that of its earliest trip. The time
-  decides, not the place: an icon that moves past 06:00 or
-  18:00 to make room keeps the way up of its time. The turn changes neither
-  an icon's place nor its size.
+  decides, not the place: an icon that moves past 06:00 or 18:00 to make room
+  keeps the way up of its time. The turn changes neither an icon's place nor its
+  size. A travel icon in its wedge is level instead (see
+  [Travel time](#travel-time)).
 - **Markers:** the dial shows a sunrise marker and a sunset marker in the
-  gutter, outside the rim, the numerals and the rings, so they cover no
-  wedge and no numeral. Sunrise shows the
+  gutter, outside the line, the numbers and the rings, so they cover no
+  wedge and no number. Sunrise shows the
   `mdi:weather-sunset-up` icon and sunset `mdi:weather-sunset-down`, both
   pale yellow and 14 px across, so they differ in shape, not only in color.
   Hovering over a marker shows its name and time, and pressing it shows them
   below the dial (press again to hide them), so a touch panel can read
   them.
-- **Rim:** the 18 px band just inside the gutter, under the tick marks and
-  outside the hour numerals, is a warm dark gold from sunrise to sunset and
-  near-black navy from dusk to dawn, with a gradient between the two across
-  each twilight (dawn to sunrise, sunset to dusk). The two colors differ by
-  a WCAG contrast of 3.3:1. Every tick mark lies within the rim, also when
-  it is not colored, and keeps at least 3:1 against the rim under it.
-  When dawn or dusk is missing, not a valid timestamp, or not in the order
-  dawn, sunrise, sunset, dusk, the rim switches between day and night at
-  sunrise and sunset, with no gradient.
-- **Times:** the markers and the rim read `sun.sun`'s `next_rising`,
+- **Day and night line:** a line 5 px wide with round ends, on the circle 23 px
+  in from the dial's edge, is gold (`#f0b445`) from sunrise to sunset and indigo
+  (`#3a4aa0`) from dusk to dawn. The tips of its ends are at those times. The two
+  colors are 4.2:1 apart, and the indigo is 2.2:1 against the dial. The line
+  looks the same with and without a forecast.
+- **Twilight:** from dawn to sunrise and from sunset to dusk the line has a gap,
+  with one dim gold dot (`#836630`, 3 px across) in its middle. A gap that
+  leaves less than 2 px on either side of the dot shows none. On a 280 px dial
+  that is a twilight under about 14 minutes.
+- **Without twilight:** when dawn or dusk is missing, not a valid timestamp, or
+  not in the order dawn, sunrise, sunset, dusk, the gold and the indigo meet at
+  sunrise and sunset, 2 px apart.
+- **Times:** the markers and the line read `sun.sun`'s `next_rising`,
   `next_setting`, `next_dawn` and `next_dusk`. Once today's time has passed,
   Home Assistant gives tomorrow's, so the card steps the time back by whole
   days of 24 hours until it falls on the dial's day. A time on the day
@@ -253,11 +332,10 @@ tests in `tests/` check these rules.
   an ISO 8601 date and time with an offset, as Home Assistant writes it;
   text the browser would still read as a date, such as `Sunday 5` or
   February 30, is not one.
-- **No markers and no rim** show when the card sets `show_sun: false`, when
+- **No markers and no line** show when the card sets `show_sun: false`, when
   `sun.sun` is missing, or when `next_rising` or `next_setting` is missing or
-  not a valid timestamp: the dial stays plain dark. The gutter, the ticks,
-  the numerals and the rings keep their places. The events render the
-  same either way.
+  not a valid timestamp. The gutter, the numbers, the rings, the weather graphs
+  and the hand keep their places. The events render the same either way.
 - **Icon source:** the sun icons are the path data of `mdiWeatherSunsetUp`
   and `mdiWeatherSunsetDown`, the travel icons (see
   [Travel time](#travel-time)) that of `mdiCar`, `mdiBus`, `mdiWalk`,
@@ -291,7 +369,7 @@ tests in `tests/` check these rules.
 
 - **Icon:** while the switch's state is `on` and the time entity holds a
   valid time, the gutter shows an alarm clock (`mdi:alarm`), 14 px across
-  and pale blue (`#a8dcff`, 10.5:1 against the gutter), at that time of day
+  and pale blue (`#a8dcff`, 12:1 against the gutter), at that time of day
   on the dial's day. Only the time of day counts, whatever day the alarm
   is meant for: an alarm set in the evening for the next morning shows at
   its morning time, and a date the time entity also holds is ignored. A
@@ -323,50 +401,48 @@ tests in `tests/` check these rules.
   weather_entity: weather.home
   ```
 
-- **Weather band:** while the forecast holds an hour of the dial's day that
-  has not ended, day and night (as in [Sun](#sun)) keep only the outer 6 px of
-  the 18 px rim. The inner 12 px are the weather band, which shows two graphs
-  drawn as widths. Both start at the band's middle, 6 px from either edge: the
-  temperature fills outward, toward the day and night colors, and the chance
-  of precipitation fills inward, toward the numerals. Each forecast hour fills
-  its hour's arc, from the hour's start to its end. The rest of the band shows
-  the gutter's dark color, never the day and night colors. The tick marks
-  paint over the band. It has no details of its own, and the card shows no
-  legend.
-- **Dark line:** the band's outermost 1 px, beside the day and night colors,
-  is always dark. At 15 to 22 °C the temperature color is an olive yellow, and
-  without the line it would look like part of the gold day stripe.
+- **Graphs:** while the forecast holds an hour of the dial's day that has not
+  ended, two graphs drawn as widths show inward of the day and night line. Both
+  start at the circle 32 px in from the dial's edge: the temperature reaches
+  outward, toward the line, and the chance of precipitation inward, toward the
+  numbers. At least 1 px beside the line stays dark. The graphs have no details
+  of their own, and the card shows no legend.
+- **Between the hours:** an hour's value shows at the middle of the hour. From
+  there the width goes over to the next hour's smoothly, level at both middles
+  and never beyond either value. Before the first middle of an unbroken run of
+  hours and after its last one the width stays level.
 - **Shown hours:** the graphs show the forecast hours of the dial's day that
-  have not ended. An hour that has ended (once the next hour starts), an hour
-  the forecast does not cover and the hour skipped when daylight saving starts
-  fill nothing. When daylight saving ends, the repeated hour shows the later
-  of its two forecast hours.
-- **Temperature width:** the coldest of the shown hours fills 1 px and the
+  have not ended, so they start where the current hour starts. An hour that has
+  ended (once the next hour starts), an hour the forecast does not cover and the
+  hour skipped when daylight saving starts show nothing: the graphs end at the
+  edge of the hour before and start again at that of the hour after. When
+  daylight saving ends, the repeated hour shows the later of its two forecast
+  hours.
+- **Temperature width:** the coldest of the shown hours reaches 1 px and the
   warmest 5 px, with the others evenly in between: with 5 °C and 15 °C as the
-  two ends, 10 °C fills 3 px. So the width compares the hours with each other;
+  two ends, 10 °C reaches 3 px. So the width compares the hours with each other;
   the color tells how warm it is. When an hour ends or a new forecast arrives,
   the ends may change, and the widths with them. When every shown hour has the
-  same temperature, or only one hour has any, it fills 5 px. The earlier of
+  same temperature, or only one hour has any, it reaches 5 px. The earlier of
   two repeated hours doesn't count.
-- **Precipitation width:** 100 % fills 6 px, 50 % fills 3 px and 0 % nothing.
-- **Missing values:** a value that is missing or not a number fills nothing,
-  and a missing temperature doesn't count as the coldest or the warmest. The
-  hour's other value still shows.
+- **Precipitation width:** 100 % reaches 6 px, 50 % 3 px and 0 % shows nothing.
+  Chances below 0 % or above 100 % count as 0 % and 100 %.
+- **Missing values:** a value that is missing or not a number breaks its graph
+  as a missing hour does, and a missing temperature doesn't count as the coldest
+  or the warmest. The hour's other value still shows.
 - **Temperature color:** the hue runs from blue (240°) at −10 °C and below to
   red (0°) at 30 °C and above, evenly in between: −5 °C is a mid blue,
-  0 °C teal, 10 °C green, 20 °C olive yellow. Every temperature color has
-  the same brightness (a relative luminance of 0.11), so each tick keeps at
-  least 4:1 against it. A `temperature_unit` of °F is converted to °C
-  first.
-- **Precipitation color:** the color brightens from the gutter's dark color
-  at 0 % toward a steel blue (`#36709a`, 2.9:1 against the gutter) at
-  100 %, so a higher chance always stands out more. Chances below 0 % or
-  above 100 % count as 0 % and 100 %, for the width too.
+  3 °C turquoise, 10 °C green, 20 °C yellow. Between two hours each place has the
+  color of its own in-between temperature. Every temperature color is at least
+  3.8:1 against the dial. The blues are the darkest, so that the rain stands out
+  from them. A `temperature_unit` of °F is converted to °C first.
+- **Precipitation color:** one blue (`#4b9fe0`, 6.1:1), whatever the chance. It
+  is at least 1.5:1 against every temperature color up to 3 °C.
 - **Marks:** each forecast hour of the dial's day that has not ended and
   starts at 00:00, 03:00, 06:00, 09:00, 12:00, 15:00, 18:00 or 21:00 shows
   a weather mark in the gutter at its hour: the condition's icon, 14 px
   across, and the temperature beside it in 11 px text, both near-white
-  (`#eeeeee`, 13:1 against the gutter). The icons are Home Assistant's:
+  (`#eeeeee`, 15:1 against the gutter). The icons are Home Assistant's:
   a sun for `sunny`, a moon for `clear-night`, a part-cloud for
   `partlycloudy`, a cloud for `cloudy`, fog for `fog`, rain for `rainy`
   and `pouring`, lightning for `lightning` and `lightning-rainy`, snow for
@@ -402,10 +478,9 @@ tests in `tests/` check these rules.
   no new forecast needed.
 - **No weather:** with no `weather_entity`, with the entity missing or
   `unavailable`, when subscribing fails, or when the forecast holds no hour
-  of the day that has not ended, the rim shows day and night alone, as
-  without the option, no weather mark shows, and the card shows no error.
-  With `show_sun: false` the weather graphs and marks keep their places
-  and the day and night stripe stays dark.
+  of the day that has not ended, neither graphs nor weather marks show, as
+  without the option, and the card shows no error. With `show_sun: false` the
+  weather graphs and marks keep their places.
 - **Forecast subscription:** Home Assistant no longer keeps forecasts in the
   entity's attributes, so the card subscribes to them
   (`weather/subscribe_forecast`, `forecast_type: hourly`) through
@@ -449,7 +524,8 @@ tests in `tests/` check these rules.
   colors of the events it is next to in time, the events before and after
   it in its ring, and the events it overlaps, whichever calendars they come
   from and in whatever order the calendars answer. The palette has six
-  colors: blue, violet, crimson, olive, green and teal. An event never has
+  colors: blue, violet, crimson, olive, green and teal. Each is a little
+  darker toward its ring's inner edge. An event never has
   more than five neighbors colored before it, so one color is always free.
 - **Midnight:** when the day's first event starts at or before midnight, an
   event that reaches the next midnight also differs from the first event's
@@ -457,17 +533,20 @@ tests in `tests/` check these rules.
 - **Stable colors and rings:** an event's color and ring depend only on the
   day's events, not on the time, so they stay as the clock moves. Only its
   treatment changes, the same in every ring:
-  - upcoming: the palette color at 80% opacity;
-  - in progress: 95% opacity, a white glow around the wedge and a bold
-    label;
-  - past: 50% opacity, a darker shade of the same color.
+  - upcoming: the solid palette color;
+  - in progress: the solid palette color, a white outline (see
+    [Wedges](#wedges)) and a bold name;
+  - past: 42% opacity, a darker shade of the same color. The dial shows
+    through it, not a trip under it.
 - **Past midnight:** the arrowhead takes the event's color and treatment.
-- **Transit:** orange is reserved for transit wedges. Every palette color is
-  at least 40 degrees of hue away from it.
-- **Readability:** white labels reach a WCAG contrast of at least 4.5:1 on
-  every palette color, upcoming and in progress. Past labels are dimmed on
-  purpose.
-- **All-day badges** keep their light blue.
+- **Trips:** orange-brown is reserved for the wedges of trips. Every palette
+  color is at least 40 degrees of hue away from it.
+- **Readability:** white names reach at least 4.5:1 everywhere on every
+  palette color, upcoming and in progress, and each color is at least 3:1
+  against the dial at its ring's outer edge. Past events and trips are dimmed on
+  purpose, with their names, bars and icons.
+- **All-day badges** are near-black (`#0e0f12`) with white text and a light gray
+  edge of 1 px (`#c3c7cf`).
 
 A calendar that fails to load, or answers with something other than a list
 of events, is named in a notice below the dial; the other calendars' events

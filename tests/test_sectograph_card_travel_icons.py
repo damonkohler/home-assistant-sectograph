@@ -640,7 +640,7 @@ def test_the_travel_fixtures_cover_every_travel_case() -> None:
         "a sensor that adds no wedge",
         "a window crossing midnight",
         "a 280 px dial",
-        "icons in wedges over an active event's glow, a label, a bar, a "
+        "icons in wedges over an active event's outline, a label, a bar, a "
         "continuation arrow and a past event",
     } <= abouts
     modes = {t.mode for t in fx.TRAVEL_MODES.shown_trips}

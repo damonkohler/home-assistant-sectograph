@@ -1218,8 +1218,8 @@ async function runScenario(Cls, sc) {
   if (Cls) {
     for (const sc of input.scenarios) output.scenarios.push(await runScenario(Cls, sc));
   }
-  // A pipe write is asynchronous: exit only once it has drained.
-  stdout.write(JSON.stringify(output), () => process.exit(0));
+  // No process.exit(): node 24 now and then never returns from it.
+  stdout.write(JSON.stringify(output));
 })();
 """
 
@@ -2434,12 +2434,28 @@ class Paint:
         return self.render(self.fill)
 
 
+def _outer_stop(paint: str, root: Element) -> str:
+    """The last stop of the SVG gradient that *paint* (``url(#id)``) names."""
+    name = paint[4:].split(")")[0].strip("\"'#")
+    stops = [
+        stop
+        for el in root.iter()
+        if el.attrs.get("id") == name
+        for stop in el.elements()
+    ]
+    if not stops:
+        raise HarnessError(f"no gradient {paint!r}")
+    return stops[-1].attrs.get("stop-color", "black")
+
+
 def _svg_fill(c: Computed, el: Element) -> Color | None:
     """An SVG shape's ``fill`` (property, else attribute) and its
     ``fill-opacity``, when it names a visible colour."""
     raw = c.value("fill") or el.attrs.get("fill")
     if not raw:
         return None
+    if raw.startswith("url("):
+        raw = _outer_stop(raw, el.chain()[-1])
     color = parse_color(raw)
     if color is None or color.a <= 0:
         return None
@@ -2452,26 +2468,6 @@ def _opacity(value: str | None) -> float:
         return 1.0
     number, unit = _number(eval_calc(value))
     return number / 100 if unit == "%" else number
-
-
-# Properties that style only text (the label) or carry no visual emphasis
-# of the wedge itself; the in-progress emphasis must lie outside them.
-_NOT_EMPHASIS = re.compile(
-    r"^(color|font(-.*)?|text-.*|letter-spacing|word-spacing|line-height|"
-    r"white-space|z-index|cursor|pointer-events|transition(-.*)?|"
-    r"will-change|content|position|display|box-sizing|user-select)$"
-)
-_NORMALISE_COLOR = re.compile(
-    r"#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?)\([^()]*\)|\b(?:"
-    + "|".join(n for n in _NAMED if n != "transparent")
-    + r")\b"
-)
-_NORMALISE_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)")
-
-
-def normalise(value: str) -> str:
-    """*value* with colours replaced by ``C`` and numbers by ``N``."""
-    return _NORMALISE_NUMBER.sub("N", _NORMALISE_COLOR.sub("C", value))
 
 
 @dataclass
@@ -2518,23 +2514,6 @@ class Wedge:
         the wedge's rendered colour."""
         paint = self.paint
         return contrast(paint.render(WHITE), paint.rendered)
-
-    def signature(self) -> dict[str, str]:
-        """The wedge element's own and its ``::before``/``::after``
-        declarations (resolved), excluding text-only and non-visual
-        properties; ``opacity`` is always present."""
-        out: dict[str, str] = {}
-        cascade = self.frame.cascade
-        for pseudo in (None, "before", "after"):
-            prefix = "" if pseudo is None else f"::{pseudo} "
-            for prop, value in (
-                cascade.computed(self.element, pseudo).resolved().items()
-            ):
-                if _NOT_EMPHASIS.match(prop):
-                    continue
-                out[prefix + prop] = " ".join(value.split())
-        out["opacity"] = f"{_opacity(out.get('opacity')):g}"
-        return out
 
     def marker(self) -> Element | None:
         hits = [
@@ -2671,10 +2650,12 @@ class Frame:
         for node in el.chain()[1:]:
             if node.is_host:
                 break
-            _, color = background_of(self.cascade.computed(node))
-            parsed = parse_color(color) if color else None
-            if parsed is not None and parsed.a > 0:
-                return parsed
+            image, color = background_of(self.cascade.computed(node))
+            plain = parse_color(color) if color else None
+            # The dial's gradient changes little; its edge stands for it.
+            for parsed in (*gradient_colors(image or "")[-1:], plain):
+                if parsed is not None and parsed.a > 0:
+                    return parsed
         dark = self.cascade.computed(self.root).custom.get("--dark")
         parsed = parse_color(dark) if dark else None
         if parsed is None:

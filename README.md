@@ -4,25 +4,27 @@ A dashboard card for Home Assistant that shows today's calendar events on a
 24-hour dial.
 
 <img src="docs/sectograph.png" width="412"
-  alt="A round 24-hour dial with six events as colored wedges, two trips in orange with a car and a bicycle in them, and sun, alarm and weather icons around the edge">
+  alt="A round 24-hour dial with six events as colored wedges, two trips in brown with a car and a bicycle in them, a gold and blue line for day and night, and sun, alarm and weather icons around the edge">
 
 The dial goes round once in 24 hours. Midnight is at the top and noon is at the
-bottom. The red hand shows the current time.
+bottom. The red hand shows the current time, and the ring around the clock in
+the middle fills up as the day goes by.
 
-- **Events:** each event is a colored wedge from its start to its end. Events
-  that overlap go into separate rings, up to four. All-day events show as a
-  badge.
-- **Sun:** two icons mark sunrise and sunset. The band around the dial is gold
-  by day and dark blue by night.
-- **Trips (optional):** an orange wedge starts when you have to leave and ends
+- **Events:** each event is a colored wedge from its start to its end. Its
+  name is in it, upright and as large as fits; in a small wedge it is tilted or
+  cut short. Events that overlap go into separate rings, up to four. All-day
+  events show as a badge.
+- **Sun:** two icons mark sunrise and sunset. The line around the dial is gold
+  by day and blue by night, with a dot in the gap for dawn and for dusk.
+- **Trips (optional):** a brown wedge starts when you have to leave and ends
   when the event starts. An icon in it shows how you travel. When the wedge has
   no room for the icon, the icon is at the edge of the dial instead.
 - **Alarm (optional):** an icon shows when your alarm goes off.
-- **Weather (optional):** just inside the day and night band, two colored bands
-  show the weather for each hour. The outer one is the temperature: the wider,
-  the warmer compared with the other hours. The inner one is the chance of rain:
-  the wider, the more likely. Every three hours there is a weather icon with the
-  temperature.
+- **Weather (optional):** just inside the day and night line, two colored bands
+  show the weather. The outer one is the temperature: the wider, the warmer
+  compared with the other hours, and its color goes from blue for cold to red
+  for hot. The inner one, light blue, is the chance of rain: the wider, the more
+  likely. Every three hours there is a weather icon with the temperature.
 
 Point at a wedge or an icon to see its details, or press it to show them below
 the dial.
@@ -71,8 +73,8 @@ Use this way if your Home Assistant is older than 2026.11 and you have
    **Resources**. Home Assistant 2024.9 and older show this menu only in
    advanced mode: first select your name at the bottom of the sidebar and turn
    on **Advanced mode**.
-5. Add a resource with the URL `/local/sectograph/sectograph-card.js?v=v1.0.0`
-   and the type **JavaScript module**. Replace `v1.0.0` with the version you
+5. Add a resource with the URL `/local/sectograph/sectograph-card.js?v=v1.1.0`
+   and the type **JavaScript module**. Replace `v1.1.0` with the version you
    downloaded.
 6. Reload the page in your browser.
 
@@ -91,7 +93,7 @@ already has a `lovelace:` part, add the lines there. If that part already has
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/community/home-assistant-sectograph/sectograph-card.js?v=v1.0.0
+    - url: /local/community/home-assistant-sectograph/sectograph-card.js?v=v1.1.0
       type: module
 ```
 
@@ -101,7 +103,7 @@ lovelace:
 lovelace:
   mode: yaml
   resources:
-    - url: /local/community/home-assistant-sectograph/sectograph-card.js?v=v1.0.0
+    - url: /local/community/home-assistant-sectograph/sectograph-card.js?v=v1.1.0
       type: module
 ```
 
@@ -147,7 +149,7 @@ entities:
 | --- | --- | --- |
 | `entities` | none, required | The list of calendars to show. |
 | `hide_full_day_events` | `false` | `true` hides the badges of all-day events. On a day with several all-day events, their badges cover each other. |
-| `show_sun` | `true` | `false` hides the sunrise and sunset icons and the colors for day and night. |
+| `show_sun` | `true` | `false` hides the sunrise and sunset icons and the line for day and night. |
 | `transit_entities` | none | The list of leave-time sensors to show as trips, see [Trips](#trips). |
 | `alarm_time_entity` | none | An `input_datetime` with the time of your alarm. |
 | `alarm_switch_entity` | none | An entity that is `on` while the alarm is set, such as an `input_boolean`. The alarm shows only when you give both alarm options. |
@@ -222,7 +224,7 @@ template:
 ### Drawing rules
 
 [docs/drawing-rules.md](docs/drawing-rules.md) describes exactly what the card
-draws: every size and color, how it places labels, and what it does when there
+draws: every size and color, how it places names, and what it does when there
 is no room or no data.
 
 ## Troubleshooting
@@ -249,7 +251,7 @@ is no room or no data.
 
 Reload the page. Then look which version the browser loaded: open the browser's
 developer tools and select **Console**. The card writes one line there when it
-loads, such as `sectograph-card v1.0.0`.
+loads, such as `sectograph-card v1.1.0`.
 
 If you still see the old version and you manage resources in YAML, or copied
 the files by hand, change the version after `v=` in the card's address, as

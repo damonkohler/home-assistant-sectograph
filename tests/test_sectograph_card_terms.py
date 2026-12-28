@@ -1,13 +1,11 @@
 """The event placement of ``sectograph_card_terms``, on hand-worked cases.
 
 The ring and colour tests trust this reference for which ring each event
-belongs in, which events overflow, how overflow stretches merge, which
-pairs are neighbors, and what counts as an in-progress emphasis.
+belongs in, which events overflow, how overflow stretches merge, and which
+pairs are neighbors.
 """
 
 from __future__ import annotations
-
-import pytest
 
 from tests import sectograph_card_fixtures as fx
 from tests import sectograph_card_runtime as rt
@@ -103,59 +101,3 @@ def test_every_plan_fixture_is_listed_once() -> None:
     ]
     ids = [f.id for f in fx.ALL_FIXTURES]
     assert len(ids) == len(set(ids))
-
-
-UPCOMING = {"opacity": "0.8", "background-image": "conic-gradient(C N%)"}
-PAST = {"opacity": "0.5", "background-image": "conic-gradient(C N%)"}
-
-
-@pytest.mark.parametrize(
-    ("in_progress", "found"),
-    [
-        (
-            {"opacity": "0.95", "filter": "drop-shadow(0 0 4px white)"},
-            {"filter", "opacity"},
-        ),
-        ({"opacity": "0.8", "box-shadow": "0 0 0 2px white"}, {"box-shadow"}),
-        (
-            {"opacity": "0.8", "::after border": "2px solid white"},
-            {"::after border"},
-        ),
-        (
-            {"opacity": "0.8", "::before background": "white"},
-            {"::before background"},
-        ),
-        ({"opacity": "0.95"}, {"opacity"}),
-        ({"opacity": "0.81"}, set()),
-        ({"opacity": "0.8", "isolation": "isolate"}, set()),
-        ({"opacity": "0.8", "mix-blend-mode": "screen"}, set()),
-        ({"opacity": "0.8", "filter": "none"}, set()),
-    ],
-    ids=[
-        "glow",
-        "shadow",
-        "pseudo-border",
-        "pseudo-background",
-        "opacity-gap",
-        "opacity-too-close",
-        "non-visual",
-        "unlisted",
-        "filter-none",
-    ],
-)
-def test_only_visual_declarations_count_as_emphasis(
-    in_progress: dict[str, str], found: set[str]
-) -> None:
-    """The emphasis: a shared visual declaration absent from upcoming and past
-    wedges, or an opacity at least 0.1 from theirs; an opacity 0.01 away or a
-    non-visual property is not one."""
-    others = [UPCOMING, PAST]
-    keys = {
-        k for k, _ in terms.emphasis_declarations([in_progress] * 2, others)
-    }
-    assert keys == found
-
-
-def test_an_emphasis_one_upcoming_wedge_also_carries_does_not_count() -> None:
-    glow = {"opacity": "0.8", "filter": "drop-shadow(0 0 4px white)"}
-    assert terms.emphasis_declarations([glow, glow], [UPCOMING, glow]) == []

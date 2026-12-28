@@ -12,8 +12,7 @@ Ring numbers count inward: ring 0 is the outermost, ring 3 the innermost.
 from __future__ import annotations
 
 import itertools
-import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -178,73 +177,3 @@ def place(calendars: Sequence[rt.Calendar]) -> Placement:
             held[ring].append(t)
         rings.append(ring)
     return Placement(tuple(ordered), tuple(rings))
-
-
-# ---------------------------------------------------------------------------
-# What counts as an in-progress emphasis on the wedge
-# ---------------------------------------------------------------------------
-
-# Declarations that change how the wedge itself looks: a filter or shadow,
-# an outline or border, an animation, an SVG stroke; on ``::before`` or
-# ``::after`` also a painted background. Opacity counts separately, only
-# when it is at least ``EMPHASIS_OPACITY_GAP`` from every other wedge's.
-_VISUAL = (
-    r"filter|backdrop-filter|box-shadow|outline(?:-(?:width|style|color))?"
-    r"|border(?:-(?:top|right|bottom|left))?(?:-(?:width|style|color))?"
-    r"|animation(?:-[a-z-]+)?|stroke(?:-[a-z-]+)?"
-)
-_OWN_VISUAL = re.compile(rf"^(?:{_VISUAL})$")
-_PSEUDO_VISUAL = re.compile(
-    rf"^::(?:before|after) (?:{_VISUAL}|background(?:-color|-image)?)$"
-)
-EMPHASIS_OPACITY_GAP = 0.1
-
-
-def _shared_value(
-    signatures: Sequence[Mapping[str, str]], key: str, shape: bool
-) -> str | None:
-    values = {
-        (rt.normalise(s[key]) if shape else s[key])
-        for s in signatures
-        if key in s
-    }
-    if len(values) != 1 or any(key not in s for s in signatures):
-        return None
-    return values.pop()
-
-
-def emphasis_declarations(
-    in_progress: Sequence[Mapping[str, str]],
-    others: Sequence[Mapping[str, str]],
-) -> list[tuple[str, str]]:
-    """The visual declarations (``rt.Wedge.signature()`` keys and values)
-    that every in-progress wedge shares, by value or by shape with colours
-    and numbers abstracted, and that no upcoming or past wedge carries;
-    plus ``opacity`` when the in-progress wedges share one opacity at least
-    0.1 from every other wedge's."""
-    found: list[tuple[str, str]] = []
-    keys = set().union(*in_progress) if in_progress else set()
-    for key in sorted(keys):
-        if key == "opacity":
-            continue
-        if not (_OWN_VISUAL.match(key) or _PSEUDO_VISUAL.match(key)):
-            continue
-        for shape in (False, True):
-            value = _shared_value(in_progress, key, shape)
-            if value is None or value in ("none", "N", "C"):
-                continue
-            if not any(
-                key in s
-                and (rt.normalise(s[key]) if shape else s[key]) == value
-                for s in others
-            ):
-                found.append((key, value))
-                break
-    opacity = _shared_value(in_progress, "opacity", False)
-    if opacity is not None and all(
-        abs(float(opacity) - float(s.get("opacity", "1")))
-        >= EMPHASIS_OPACITY_GAP - 1e-9
-        for s in others
-    ):
-        found.append(("opacity", opacity))
-    return found

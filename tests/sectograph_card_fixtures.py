@@ -21,14 +21,10 @@ true sunrise and sunset. The groups:
   ``sectograph_card_trips``). One of them, ``travel_late_sunset``, holds a
   synthetic 21:14 sunset on the dial day, so its ``sun.sun`` is not
   Berlin's;
-* ``RADIAL_FIXTURES`` and ``ARC_FIXTURES``: the label cards. Two everyday
-  views (one calendar, and two) at 380, 340 and 280 px; wedges at the
-  quarters and either side of 180 degrees and of 00:00; short summaries; a
-  4-ring day; a split-band wedge beside bars; and cards built for arc
-  labels and for labels of several lines. Each may name what its labels
-  are built to do (``Fixture.labels``), which the browser render checks
-  before it judges them. The short-summary card is tuned to the 12 px
-  Roboto label on a 15 px line: a different label font needs it re-tuned;
+* ``NAME_FIXTURES``: the wedges whose names need the most care. Two everyday
+  views (one calendar, and two) at 380, 340 and 280 px; slanted and curved
+  names where they turn round; a 4-ring day; names in progress, beside bars,
+  a "+N" mark and an arrow, of odd text and of several lines;
 * ``GUTTER_FIXTURES``: sun icons at 00:00 and 23:59 with travel icons
   merged and moved beside one, and ``show_sun: false``, each at 380 and
   280 px;
@@ -48,8 +44,8 @@ true sunrise and sunset. The groups:
   and non-numeric values, ``show_sun: false``, the three cards whose sky
   band shows no weather (``forecast: null``, a failed subscribe, an
   unavailable entity) and both daylight-saving change days. Each names
-  ``weather.fixture_forecast`` and what its stripes must show
-  (``WeatherCard``, ``dial_hours``);
+  ``weather.fixture_forecast`` and whether graphs show
+  (``WeatherCard``);
 * ``MARK_FIXTURES``: the weather marks beside each other edge icon, and
   beside travel icons in their wedges, which leave the gutter to them.
 """
@@ -57,10 +53,9 @@ true sunrise and sunset. The groups:
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -92,11 +87,11 @@ RIM_MODES = ("gradient", "switch", "none")
 class Rim:
     """What a card's rim must show.
 
-    * ``gradient``: a day colour from sunrise to sunset, a night colour
-      from dusk to dawn, and a gradient across each twilight stretch;
-    * ``switch``: day and night meeting at sunrise and sunset, with no
-      gradient (dawn or dusk unusable);
-    * ``none``: the dark, uncoloured dial.
+    * ``gradient``: the day's line from sunrise to sunset, the night's from
+      dusk to dawn, and a gap at each twilight;
+    * ``switch``: the lines meet at sunrise and sunset (dawn or dusk
+      unusable);
+    * ``none``: no line.
 
     Times are the dial day's true dawn, sunrise, sunset and dusk (ISO); a mode
     names only the ones it uses."""
@@ -118,15 +113,6 @@ class Rim:
         missing = [n for n in needs if getattr(self, n) is None]
         if missing:
             raise ValueError(f"a {self.mode} rim needs {missing}")
-
-    def payload(self) -> dict[str, Any]:
-        return {
-            "mode": self.mode,
-            "dawn": self.dawn,
-            "rise": self.rise,
-            "set": self.set,
-            "dusk": self.dusk,
-        }
 
 
 @dataclass(frozen=True)
@@ -165,18 +151,15 @@ class Alarm:
 
 
 # ---------------------------------------------------------------------------
-# The weather stripes. A synthetic weather entity answers the card's hourly
-# forecast subscription; the dial day's forecast hours are worked out here
-# (``dial_hours``), for the offline tests and the browser render alike.
+# The weather graphs. A synthetic weather entity answers the card's hourly
+# forecast subscription.
 # ---------------------------------------------------------------------------
 
 WEATHER_ENTITY = "weather.fixture_forecast"
 WEATHER_CONFIG: dict[str, object] = {"weather_entity": WEATHER_ENTITY}
 # A forecast value left out of its entry altogether.
 OMIT = "<omitted>"
-STRIPE_MODES = ("stripes", "none")
-CHANCE_MIN = 0.0
-CHANCE_MAX = 100.0
+GRAPH_MODES = ("graphs", "none")
 
 
 def weather_state(
@@ -267,114 +250,21 @@ def _numeric(value: object) -> float | None:
     return float(value)
 
 
-def celsius(value: object, unit: str) -> float | None:
-    """A forecast temperature in °C (``None`` when missing or not a number, or
-    when its conversion overflows), converted from °F when the entity reads in
-    °F."""
-    number = _numeric(value)
-    if number is None:
-        return None
-    converted = (number - 32) * 5 / 9 if unit == "°F" else number
-    return converted if math.isfinite(converted) else None
-
-
-def chance(value: object) -> float | None:
-    """A precipitation chance clamped to 0-100 % (``None`` when missing or not
-    a number)."""
-    number = _numeric(value)
-    if number is None:
-        return None
-    return min(CHANCE_MAX, max(CHANCE_MIN, number))
-
-
-@dataclass(frozen=True)
-class DialHour:
-    """One wall-clock hour of the dial day (``hour`` 0-23, the arc from
-    ``hour`` x 15 degrees): the forecast hour that colours it (``start``,
-    ``None`` when none does: ended, beyond the forecast or a spring-forward
-    hour), its values (``None``: missing) and the px each fills of the weather
-    band's halves."""
-
-    hour: int
-    start: str | None
-    temperature: float | None
-    precipitation: float | None
-    temperature_px: float = 0.0
-    precipitation_px: float = 0.0
-
-
-def dial_hours(
-    entries: Sequence[object] | None, now: str, unit: str = "°C"
-) -> list[DialHour]:
-    """The forecast hours on the dial day of *now*: an entry whose hour starts
-    on that day in Europe/Berlin, not ended (its hour ends at or after *now*),
-    colouring the wall-clock hour it starts in; on a fall-back day the later of
-    the two forecast hours of the repeated hour."""
-    current = datetime.fromisoformat(now)
-    day = current.astimezone(ZONE).date()
-    chosen: dict[int, tuple[datetime, dict[str, object]]] = {}
-    for raw in entries or ():
-        if not isinstance(raw, dict) or not isinstance(
-            raw.get("datetime"), str
-        ):
-            continue
-        start = datetime.fromisoformat(raw["datetime"])
-        local = start.astimezone(ZONE)
-        if local.date() != day:
-            continue
-        if start + timedelta(hours=1) < current:
-            continue
-        held = chosen.get(local.hour)
-        if held is None or start > held[0]:
-            chosen[local.hour] = (start, raw)
-    out = []
-    for hour in range(24):
-        if hour not in chosen:
-            out.append(DialHour(hour, None, None, None))
-            continue
-        start, raw = chosen[hour]
-        out.append(
-            DialHour(
-                hour,
-                start.isoformat(),
-                celsius(raw.get("temperature", OMIT), unit),
-                chance(raw.get("precipitation_probability", OMIT)),
-            )
-        )
-    shown = [h.temperature for h in out if h.temperature is not None]
-    low, high = min(shown, default=0), max(shown, default=0)
-
-    def temperature_px(t: float | None) -> float:
-        if t is None:
-            return 0.0
-        return 5.0 if low == high else 1 + 4 * (t - low) / (high - low)
-
-    return [
-        replace(
-            h,
-            temperature_px=temperature_px(h.temperature),
-            precipitation_px=6 * (h.precipitation or 0) / 100,
-        )
-        for h in out
-    ]
-
-
 @dataclass(frozen=True)
 class WeatherCard:
     """A card's weather: the forecast its entity's subscription sends
     (``forecast_json``, the message's ``forecast``), the entity's temperature
     unit, whether subscribing fails, and what the sky band must show:
-    ``stripes`` (the day/night stripe and the fills of ``dial_hours``)
-    or ``none`` (the day/night stripe alone)."""
+    ``graphs`` or ``none``."""
 
     forecast_json: str
     unit: str = "°C"
-    mode: str = "stripes"
+    mode: str = "graphs"
     fails: bool = False
 
     def __post_init__(self) -> None:
-        if self.mode not in STRIPE_MODES:
-            raise ValueError(f"unknown stripe mode {self.mode!r}")
+        if self.mode not in GRAPH_MODES:
+            raise ValueError(f"unknown graph mode {self.mode!r}")
 
     def fake(self) -> rt.Weather:
         return rt.Weather(
@@ -383,27 +273,15 @@ class WeatherCard:
             (rt.Subscribe(fails=True),) if self.fails else (),
         )
 
-    def hours(self, now: str) -> list[DialHour]:
-        return dial_hours(json.loads(self.forecast_json), now, self.unit)
-
     def marks(self, now: str) -> list[weather_marks.MarkHour]:
         """The weather marks the forecast gives, before any is left out
-        beside another icon: none unless the stripes show (an unavailable
+        beside another icon: none unless the graphs show (an unavailable
         entity or a failed subscribe shows no forecast hour)."""
-        if self.mode != "stripes":
+        if self.mode != "graphs":
             return []
         return weather_marks.mark_hours(
             json.loads(self.forecast_json), now, self.unit
         )
-
-    def expect_payload(self, now: str) -> dict[str, object]:
-        return {
-            "mode": self.mode,
-            "unit": self.unit,
-            "hours": [asdict(h) for h in self.hours(now)]
-            if self.mode == "stripes"
-            else [],
-        }
 
 
 MARK_SIDES = ("later", "earlier")
@@ -467,26 +345,13 @@ class Fixture:
     # The dial day's true sunrise and sunset (ISO), for a fixture whose
     # states hold a valid ``sun.sun``; the markers must sit at these.
     sun: tuple[str, str] | None = None
-    # What the rim must show, for the browser render's rim checks.
+    # What the rim must show, for the fixture list's own checks.
     rim: Rim | None = None
     # The dial's width in the browser render (its default when ``None``).
     width: int | None = None
-    # What the fixture is built to make a label do, per summary: "whole",
-    # "truncated" or "hidden"; the browser render reports a mismatch as
-    # inconclusive.
-    labels: tuple[tuple[str, str], ...] = ()
-    # The orientation each label is built to take per summary, "arc" or
-    # "radial"; ``labels`` then names the regime of the best text in that
-    # orientation. The browser render reports a mismatch as inconclusive.
-    orientations: tuple[tuple[str, str], ...] = ()
-    # Per summary, whether its best text is built to need more than one line
-    # ("wrapped") or exactly one ("one") in its orientation. The browser
-    # render reports a mismatch as inconclusive.
-    lines: tuple[tuple[str, str], ...] = ()
     # What the alarm icon must show, for a card naming the alarm entities.
     alarm: Alarm | None = None
-    # The forecast the card's weather entity answers with, and what the
-    # stripes must show.
+    # The forecast the card's weather entity answers with.
     weather: WeatherCard | None = None
     # What the card's weather marks are built to exercise; the marks
     # themselves follow from ``weather``.
@@ -579,8 +444,8 @@ class Fixture:
     def render_payload(self) -> dict[str, Any]:
         """What the browser fixture render reads: the scenario payload plus
         the expected placement (ring per event, overflow, stretches), the
-        transit windows (one per trip, in configuration order, as the card
-        draws them) and the travel icons' trips."""
+        transit windows (one per trip, in configuration order) and the travel
+        icons' trips."""
         placement = self.placement
         payload = self.scenario().payload()
         payload["id"] = self.id
@@ -612,17 +477,8 @@ class Fixture:
                 if self.sun is None
                 else {"rise": self.sun[0], "set": self.sun[1]}
             ),
-            "rim": None if self.rim is None else self.rim.payload(),
             "travel": self.travel_payload(),
-            "labels": dict(self.labels),
-            "orientations": dict(self.orientations),
-            "lines": dict(self.lines),
             "alarm": None if self.alarm is None else self.alarm.payload(),
-            "weather": (
-                None
-                if self.weather is None
-                else self.weather.expect_payload(self.now)
-            ),
             "marks": self.marks_payload(),
         }
         if self.width is not None:
@@ -1651,13 +1507,13 @@ TRAVEL_NARROW = _travel_fixture(
 )  # fmt: skip
 # Trips whose wedges hold their icons (``trips.wedge_places``). Three rings,
 # so the outer one (101 to 126 px from the center) has its label, bar and
-# continuation arrow where the icons sit (113 to 125 px). The icon at 10:16
-# lies across the end of an event in progress, half on its glow. Of the two
+# continuation arrow where the icons sit (111 to 121 px). The icon at 10:16
+# lies across the end of an event in progress, half on its outline. Of the two
 # trips under the bar the second leaves the wedge to the first, and its own
 # wedge lies under the first one's icon.
 TRAVEL_IN_WEDGE_OVER_EVENTS = _travel_fixture(
     "travel_in_wedge_over_events",
-    "icons in wedges over an active event's glow, a label, a bar, a "
+    "icons in wedges over an active event's outline, a label, a bar, a "
     "continuation arrow and a past event",
     [
         trip("i1", at(6, 11), start=at(7, 12), mode="walk",
@@ -1705,9 +1561,9 @@ TRAVEL_FIXTURES = (
 )
 
 # ---------------------------------------------------------------------------
-# The label fixtures. Widths are the browser render's dial widths (380 px
-# when None, 340 px a phone, 280 px narrow); the offline harness draws every
-# card at 380 px.
+# The name fixtures: what an event's wedge has room to show of its name. The
+# offline tests and the browser render judge every name on every card
+# (``sectograph_card_names``); these cards have the wedges that need it most.
 # ---------------------------------------------------------------------------
 
 # Two everyday views: one calendar (home), and home and work together.
@@ -1730,644 +1586,178 @@ EVERYDAY_WORK_EVENTS = (
         ),
     ),
 )
-# What each everyday card is built to make its labels do, by view and dial
-# width: the regime of the best text (``labels``) and, for a shown label,
-# its orientation (``orientations``), the best text taking as many lines as
-# it needs. A wedge whose two orientations come within a character of each
-# other in the 12 px Roboto label ("Bakery" in the home-and-work view at
-# 380 px) is left unpinned: the browser render judges whichever it measures.
-# "Park hike with Flora" fits whole both ways on lines side by side (radial)
-# and on concentric lines (arc) on one ring at 380 and 340 px, so it is
-# radial on the tie there. On the home-and-work view's outer, 37 px ring at
-# 380 px it fits whole radially only as one short word per line, the
-# outermost line just holding "Flora" inside the rim, so it is left unpinned
-# there too. On the home view's 26 px ring at 280 px and the home-and-work
-# view's outer ring at 340 px, Home Assistant's Roboto gives its radial
-# lines side by side room that overlaps the arc's (radial 0-7 against arc
-# 6-8, and 7-12 against 9-13), so the render cannot tell which orientation
-# shows more: it is left unpinned at both, and the render still checks its
-# text against the orientation it shows.
-_EVERYDAY_LABELS: dict[tuple[str, int], tuple[tuple[str, str, str], ...]] = {
-    ("home", 380): (
-        ("Bakery", "whole", "radial"),
-        ("Milk", "whole", "radial"),
-        ("Park hike with Flora", "whole", "radial"),
-    ),
-    ("home", 340): (
-        ("Bakery", "whole", "radial"),
-        ("Milk", "whole", "radial"),
-        ("Park hike with Flora", "whole", "radial"),
-    ),
-    # A 26 px ring: no radial line holds "Bak…", the arc holds "Bakery".
-    ("home", 280): (
-        ("Bakery", "whole", "arc"),
-        ("Milk", "hidden", ""),
-    ),
-    # In the home-and-work view Painting overlaps Bakery and Walk dog
-    # overlaps Park hike, so the dial has two rings.
-    ("home_and_work", 380): (
-        ("Milk", "whole", "radial"),
-        ("Painting", "hidden", ""),
-        ("Walk dog", "hidden", ""),
-    ),
-    ("home_and_work", 340): (
-        ("Bakery", "whole", "arc"),
-        ("Milk", "whole", "radial"),
-        ("Painting", "hidden", ""),
-        ("Walk dog", "hidden", ""),
-    ),
-    # Two 12 px rings: thinner than the 15 px line box.
-    ("home_and_work", 280): tuple(
-        (summary, "hidden", "")
-        for summary in (
-            "Bakery",
-            "Milk",
-            "Park hike with Flora",
-            "Painting",
-            "Walk dog",
-        )
-    ),
-}
-
-
-def _everyday(view: str, width: int | None) -> Fixture:
-    both = view == "home_and_work"
-    calendars = EVERYDAY_HOME_EVENTS + (EVERYDAY_WORK_EVENTS if both else ())
-    rows = _EVERYDAY_LABELS[(view, width or 380)]
-    return Fixture(
-        f"radial_everyday_{view}_{width or 380}",
+NAMES_EVERYDAY = tuple(
+    Fixture(
+        f"names_{view}_{width or 380}",
         calendars,
         at(7),
-        about=f"the everyday wedges, {view} view, {width or 380} px",
+        about=f"the everyday wedges, {view} view",
         width=width,
-        labels=tuple((summary, regime) for summary, regime, _ in rows),
-        orientations=tuple(
-            (summary, orientation)
-            for summary, _, orientation in rows
-            if orientation
-        ),
     )
-
-
-RADIAL_EVERYDAY = tuple(
-    _everyday(view, width)
-    for view in ("home", "home_and_work")
+    for view, calendars in (
+        ("home", EVERYDAY_HOME_EVENTS),
+        ("home_and_work", EVERYDAY_HOME_EVENTS + EVERYDAY_WORK_EVENTS),
+    )
     for width in (None, 340, 280)
 )
 
-# Wedges centered at 90, 180 and 270 degrees, and just either side of 180.
-RADIAL_QUARTERS = Fixture(
-    "radial_quarters",
-    one(
-        "calendar.fixture_rings",
-        ev("Fixture Dawn", at(5), at(7)),
-        ev("Fixture Noon", at(11), at(13)),
-        ev("Fixture Dusk", at(17), at(19)),
-    ),
-    at(4),
-    about="wedges centered at 90, 180 and 270 degrees",
-    labels=(
-        ("Fixture Dawn", "whole"),
-        ("Fixture Noon", "whole"),
-        ("Fixture Dusk", "whole"),
-    ),
-    orientations=(
-        ("Fixture Dawn", "radial"),
-        ("Fixture Noon", "radial"),
-        ("Fixture Dusk", "radial"),
-    ),
+
+def _names(
+    fixture_id: str,
+    about: str,
+    *events: rt.Event,
+    now: str = at(4),
+    width: int | None = None,
+) -> Fixture:
+    calendars = one("calendar.fixture_names", *events)
+    return Fixture(fixture_id, calendars, now, about=about, width=width)
+
+
+# Names that fit only along the radius, either side of 180 degrees and of
+# 00:00, where they turn round, and names on a curve either side of 90 and
+# 270 degrees, where those do.
+NAMES_BEFORE_THE_TURNS = _names(
+    "names_before_the_turns",
+    "slanted names just before 180 and 360 degrees",
+    ev("Volleyball", at(11, 24), at(12, 34)),
+    ev("Basketball", at(22, 50), at(0, day=1)),
 )
-RADIAL_BEFORE_NOON = Fixture(
-    "radial_before_noon",
-    one("calendar.fixture_rings", ev("Fixture Am", at(10, 58), at(12, 58))),
-    at(4),
-    about="a wedge centered just before 180 degrees",
-    labels=(("Fixture Am", "whole"),),
-    orientations=(("Fixture Am", "radial"),),
+NAMES_AFTER_THE_TURNS = _names(
+    "names_after_the_turns",
+    "slanted names at 180 degrees and just after 0",
+    ev("Volleyball", at(11, 25), at(12, 35)),
+    ev("Basketball", at(0), at(1, 10)),
 )
-RADIAL_AFTER_NOON = Fixture(
-    "radial_after_noon",
-    one("calendar.fixture_rings", ev("Fixture Pm", at(11, 2), at(13, 2))),
-    at(4),
-    about="a wedge centered just after 180 degrees",
-    labels=(("Fixture Pm", "whole"),),
-    orientations=(("Fixture Pm", "radial"),),
+NAMES_AT_THE_QUARTERS = _names(
+    "names_at_the_quarters",
+    "curved names at 89, 90, 269 and 270 degrees",
+    ev("Fixture Arc Eighty-Nine Degrees", at(4, 26), at(7, 26)),
+    ev("Fixture Arc Ninety Degrees", at(4, 30), at(7, 30)),
+    ev("Fixture Arc Two Sixty-Nine Degrees", at(16, 26), at(19, 26)),
+    ev("Fixture Arc Two Seventy Degrees", at(16, 30), at(19, 30)),
+    now=at(3),
 )
-# Events 00:00-00:30 and 23:30-24:00 (the second continues past midnight), and
-# longer ones at the same seam.
-RADIAL_MIDNIGHT_SHORT = Fixture(
-    "radial_midnight_short",
-    one(
-        "calendar.fixture_rings",
-        ev("Fixture First Half", at(0), at(0, 30)),
-        ev("Fixture Last Half", at(23, 30), at(0, day=1)),
+# Two rings: names cut short on both sides of 00:00 and a wedge of more than
+# half the dial.
+NAMES_LONG = _names(
+    "names_long",
+    "long names at 180 degrees, either side of 00:00 and over 13 hours",
+    ev(
+        "Fixture Arc After Midnight With A Title Longer Than Two Lines Hold",
+        at(0),
+        at(3),
     ),
-    at(12),
-    about="events 00:00-00:30 and 23:30-24:00",
-    labels=(
-        ("Fixture First Half", "hidden"),
-        ("Fixture Last Half", "hidden"),
+    ev(
+        "Fixture Thirteen Hours With A Title Far Too Long For Half The Dial "
+        "To Hold Even On Its Outer Ring",
+        at(6),
+        at(19),
     ),
+    ev("Fixture Arc One Eighty Degrees", at(10, 30), at(13, 30)),
+    ev("Fixture Arc Before Midnight", at(21), at(0, 30, day=1)),
+    now=at(5),
 )
-RADIAL_MIDNIGHT_LONG = Fixture(
-    "radial_midnight_long",
-    one(
-        "calendar.fixture_rings",
-        ev("Fixture Early", at(0), at(2)),
-        ev("Fixture Late", at(22), at(0, day=1)),
-    ),
-    at(12),
-    about="two-hour events either side of 00:00",
-    labels=(("Fixture Early", "whole"), ("Fixture Late", "whole")),
-    orientations=(("Fixture Early", "radial"), ("Fixture Late", "radial")),
-)
-# Summaries of 2 and 3 characters, and "Yoga", each in the outer ring of a
-# 2-ring dial 345 px wide: about 27.7 px along the radius, room for the
-# whole text (Yoga 26.9 px at 12 px Roboto) but not for "Yog…" (28.4 px).
-RADIAL_SHORT_SUMMARIES = Fixture(
-    "radial_short_summaries",
-    one(
-        "calendar.fixture_rings",
-        ev("Fixture Base A", at(0, 30), at(5, 30)),
-        ev("Fixture Base B", at(1), at(5)),
-        ev("Ab", at(7), at(9)),
-        ev("Gym", at(11), at(13)),
-        ev("Yoga", at(15), at(17)),
-    ),
-    at(6),
-    about="2- and 3-character summaries and Yoga where only the whole fits",
+NAMES_SHORT = _names(
+    "names_short",
+    "names of 2 to 4 characters on a dial of odd width",
+    ev("Fixture Base A", at(0, 30), at(5, 30)),
+    ev("Fixture Base B", at(1), at(5)),
+    ev("Ab", at(7), at(9)),
+    ev("Gym", at(11), at(13)),
+    ev("Yoga", at(15), at(17)),
+    now=at(6),
     width=345,
-    labels=(
-        ("Ab", "whole"),
-        ("Gym", "whole"),
-        ("Yoga", "whole"),
-        ("Fixture Base A", "whole"),
-        ("Fixture Base B", "truncated"),
-    ),
-    # Whole both ways: radial on the tie. The two long base wedges show far
-    # more along the arc.
-    orientations=(
-        ("Ab", "radial"),
-        ("Gym", "radial"),
-        ("Yoga", "radial"),
-        ("Fixture Base A", "arc"),
-        ("Fixture Base B", "arc"),
-    ),
 )
-
-
-# A 4-ring day. At 380 px each ring is 17.5 px thick, room for "Ab" along
-# the radius but for none of the others, and the arc holds every short
-# summary whole and the long one in part ("Ab" fits whole both ways:
-# radial). At 340 and 280 px the rings (12.5 and 5 px) are thinner than the
-# 15 px line box, so no label shows.
-_FOUR_RING_SUMMARIES = (
-    "Run",
-    "Swim",
-    "Gym",
-    "Fixture Long Meeting",
-    "Ab",
-    "Yoga",
-)
-_FOUR_RING_LABELS = (
-    ("Run", "whole"),
-    ("Swim", "whole"),
-    ("Gym", "whole"),
-    ("Fixture Long Meeting", "truncated"),
-    ("Ab", "whole"),
-    ("Yoga", "whole"),
-)
-_FOUR_RING_ORIENTATIONS = (
-    ("Run", "arc"),
-    ("Swim", "arc"),
-    ("Gym", "arc"),
-    ("Fixture Long Meeting", "arc"),
-    ("Ab", "radial"),
-    ("Yoga", "arc"),
-)
-_FOUR_RING_HIDDEN = tuple((s, "hidden") for s in _FOUR_RING_SUMMARIES)
-
-
-def _four_rings(width: int | None) -> Fixture:
-    return Fixture(
-        f"radial_four_rings_{width or 380}",
-        one(
-            "calendar.fixture_rings",
-            ev("Run", at(6), at(18)),
-            ev("Swim", at(7), at(17)),
-            ev("Gym", at(8), at(16)),
-            ev("Fixture Long Meeting", at(9), at(15)),
-            ev("Ab", at(19), at(21)),
-            ev("Yoga", at(21), at(23)),
-        ),
-        at(5),
-        about=f"a 4-ring day at {width or 380} px",
+NAMES_FOUR_RINGS = tuple(
+    _names(
+        f"names_four_rings_{width or 380}",
+        "a 4-ring day",
+        ev("Run", at(6), at(18)),
+        ev("Swim", at(7), at(17)),
+        ev("Gym", at(8), at(16)),
+        ev("Fixture Long Meeting", at(9), at(15)),
+        ev("Ab", at(19), at(21)),
+        ev("Yoga", at(21), at(23)),
         width=width,
-        labels=_FOUR_RING_LABELS if width is None else _FOUR_RING_HIDDEN,
-        orientations=_FOUR_RING_ORIENTATIONS if width is None else (),
     )
-
-
-RADIAL_FOUR_RINGS = tuple(_four_rings(w) for w in (None, 340, 280))
-
-# A split-band wedge beside zero-duration bars, and a wedge whose edges are
-# cut along bars.
-RADIAL_BESIDE_BARS = Fixture(
-    "radial_beside_bars",
-    one(
-        "calendar.fixture_rings",
-        ev("Fixture Bar A", at(9)),
-        ev("Cut", at(9), at(9, 40)),
-        ev("Fixture Bar B", at(9, 40)),
-        ev("Fixture Bar C", at(13)),
-        ev("Fixture Split", at(13), at(13, 1)),
-        ev("Fixture Bar D", at(13, 1)),
+    for width in (None, 340, 280)
+)
+# A wedge cut along the bars at its ends, and one that takes part of its band
+# beside them.
+NAMES_BESIDE_BARS = _names(
+    "names_beside_bars",
+    "wedges beside zero-duration bars",
+    ev("Fixture Bar A", at(9)),
+    ev("Tennis club", at(9), at(10, 20)),
+    ev("Fixture Bar B", at(10, 20)),
+    ev("Fixture Bar C", at(13)),
+    ev("Fixture Split", at(13), at(13, 1)),
+    ev("Fixture Bar D", at(13, 1)),
+)
+# Four rings and a fifth event, so a "+N" mark sits on the innermost ring,
+# and a wedge that runs past midnight, with its arrow.
+NAMES_BESIDE_MARKS = _names(
+    "names_beside_marks",
+    "wedges beside a +N mark and a continuation arrow",
+    *walls("Fixture Wall", at(9), 14),
+    ev("Fixture Over", at(10), at(12)),
+    ev("Fixture Overnight With A Long Title", at(19), at(2, day=1)),
+)
+NAMES_IN_PROGRESS = _names(
+    "names_in_progress",
+    "events in progress, in two rings",
+    ev("Garden party at the lake", at(8), at(12)),
+    ev("Fixture Workshop", at(9), at(11, 30)),
+    now=at(10),
+)
+# An emoji with a skin-tone modifier is one character of four UTF-16 units.
+UMLAUT_TITLE = (
+    f"Grüße {chr(0x1F44D)}{chr(0x1F3FD)} Übung mit Jürgen und Bärbel am "
+    "Försterhaus"
+)
+NAMES_OF_ODD_TEXT = _names(
+    "names_of_odd_text",
+    "umlauts and an emoji, doubled spaces, one long word",
+    ev(UMLAUT_TITLE, at(8), at(11)),
+    ev("Fixture Umlaut Base", at(9), at(9, 30)),
+    ev("  Fixture  Doubled   Spaces ", at(17), at(20)),
+    ev("Kindergeburtstagsfeier mit Torte", at(21), at(23)),
+)
+# Arabic for "Weekly team meeting in the office". Its letters join, and the one
+# before a cut takes another form there, which is wider.
+JOINED_TITLE = "اجتماع الفريق الأسبوعي في المكتب"
+# The blank title is empty rather than spaces, since the offline harness reads
+# text with whitespace collapsed.
+NAMES_ON_LINES = _names(
+    "names_on_lines",
+    "a blank title, and names on several lines, whole and cut, one of them "
+    "in joined letters",
+    ev("Fixture Swimming Lesson", at(2), at(5)),
+    ev(JOINED_TITLE, at(7), at(8)),
+    ev("Schwimmunterricht Halle", at(9), at(11)),
+    ev("", at(12), at(13)),
+    ev("Theaterprobe Weihnachtsstück Aula", at(14), at(17)),
+    ev(
+        "Fixture Leftover Words On A Long Evening That No Wedge Could Ever "
+        "Hold In Full",
+        at(20),
+        at(23),
     ),
-    at(8),
-    about="a split-band wedge beside zero-duration bars",
-    labels=(("Fixture Split", "hidden"), ("Cut", "hidden")),
+    now=at(1),
 )
-
-RADIAL_FIXTURES = (
-    *RADIAL_EVERYDAY,
-    RADIAL_QUARTERS,
-    RADIAL_BEFORE_NOON,
-    RADIAL_AFTER_NOON,
-    RADIAL_MIDNIGHT_SHORT,
-    RADIAL_MIDNIGHT_LONG,
-    RADIAL_SHORT_SUMMARIES,
-    *RADIAL_FOUR_RINGS,
-    RADIAL_BESIDE_BARS,
-)
-
-
-# ---------------------------------------------------------------------------
-# The arc label fixtures (every label one line). The everyday wedges, the
-# 1-ring and 4-ring days at 380, 340 and 280 px and the split-band wedge
-# beside bars above also name the orientation of their labels (``labels``
-# and ``orientations``). The cards below add a tie, a blank title, umlauts
-# and an emoji, arc labels at 89, 90, 180, 269 and 270 degrees and either
-# side of 00:00 (no wedge straddles 00:00 on a one-day dial, so no label's
-# angle is 0 itself), one crossing 90 degrees over about 90 degrees of arc,
-# a long title on a 13-hour wedge (an arc line spans at most 180 degrees),
-# and wedges beside a "+N" mark and a continuation arrow. Arc cards use two
-# or four rings, where a radial line has little room; tuned to the 12 px
-# Roboto label with margins of several characters either way.
-# ---------------------------------------------------------------------------
-
-# A title whose whole text fits both ways: radial on the tie.
-ARC_TIE = Fixture(
-    "arc_tie",
-    one("calendar.fixture_arcs", ev("Fixture Tie", at(10), at(15))),
-    at(4),
-    about="a title that fits whole both ways",
-    labels=(("Fixture Tie", "whole"),),
-    orientations=(("Fixture Tie", "radial"),),
-)
-
-# A blank summary: its title is empty. (Empty rather than spaces: the
-# offline harness reads text with whitespace collapsed, so a tooltip of
-# spaces would read as "" there.)
-ARC_BLANK_TITLE = Fixture(
-    "arc_blank_title",
-    one(
-        "calendar.fixture_arcs",
-        ev("", at(10), at(15)),
-        ev("Fixture Beside Blank", at(16), at(18)),
-    ),
-    at(4),
-    about="a blank title",
-    labels=(("", "hidden"), ("Fixture Beside Blank", "whole")),
-    orientations=(("Fixture Beside Blank", "radial"),),
-    lines=(("Fixture Beside Blank", "wrapped"),),
-)
-
-# Umlauts and an emoji with a skin-tone modifier (one grapheme, four UTF-16
-# units), cut after the emoji. The 30-minute base puts the title in the
-# outer of two rings and hides its own label on any font: in the inner ring
-# (50-87 px) no 15 px radial line box fits across 7.5 degrees, and its arc
-# is under 10 px, shorter than any 3 characters plus "…".
-THUMBS_UP = chr(0x1F44D) + chr(0x1F3FD)
-UMLAUT_TITLE = f"Grüße {THUMBS_UP} Übung mit Jürgen und Bärbel am Försterhaus"
-ARC_UMLAUT_EMOJI = Fixture(
-    "arc_umlaut_emoji",
-    one(
-        "calendar.fixture_arcs",
-        ev(UMLAUT_TITLE, at(8), at(13)),
-        ev("Fixture Umlaut Base", at(9), at(9, 30)),
-    ),
-    at(4),
-    about="a title with umlauts and an emoji",
-    labels=((UMLAUT_TITLE, "truncated"), ("Fixture Umlaut Base", "hidden")),
-    orientations=((UMLAUT_TITLE, "arc"),),
-)
-
-# Arc labels centered at 89 and 90 degrees (overlapping, so in two rings)
-# and at 269 and 270.
-_QUARTER_SUMMARIES = (
-    "Fixture Arc Eighty-Nine Degrees",
-    "Fixture Arc Ninety Degrees",
-    "Fixture Arc Two Sixty-Nine Degrees",
-    "Fixture Arc Two Seventy Degrees",
-)
-ARC_QUARTERS = Fixture(
-    "arc_quarters",
-    one(
-        "calendar.fixture_arcs",
-        ev("Fixture Arc Eighty-Nine Degrees", at(4, 26), at(7, 26)),
-        ev("Fixture Arc Ninety Degrees", at(4, 30), at(7, 30)),
-        ev("Fixture Arc Two Sixty-Nine Degrees", at(16, 26), at(19, 26)),
-        ev("Fixture Arc Two Seventy Degrees", at(16, 30), at(19, 30)),
-    ),
-    at(3),
-    about="arc labels at 89, 90, 269 and 270 degrees",
-    labels=tuple((s, "truncated") for s in _QUARTER_SUMMARIES),
-    orientations=tuple((s, "arc") for s in _QUARTER_SUMMARIES),
-)
-
-# An arc label at 180 degrees beside a long title on a 13-hour wedge, and
-# arc labels either side of 00:00 (the later one continues past midnight).
-# The 13-hour title fits whole on two concentric lines of at most 180
-# degrees each; the title after midnight is long enough that two lines
-# leave text over.
-AFTER_MIDNIGHT_TITLE = (
-    "Fixture Arc After Midnight With A Title Longer Than Two Lines Hold"
-)
-THIRTEEN_HOUR_TITLE = (
-    "Fixture Thirteen Hours With A Title Far Too Long For Half The Dial "
-    "To Hold Even On Its Outer Ring"
-)
-_HALF_AND_SEAM_SUMMARIES = (
-    AFTER_MIDNIGHT_TITLE,
-    THIRTEEN_HOUR_TITLE,
-    "Fixture Arc One Eighty Degrees",
-    "Fixture Arc Before Midnight",
-)
-ARC_HALF_AND_SEAM = Fixture(
-    "arc_half_and_seam",
-    one(
-        "calendar.fixture_arcs",
-        ev(AFTER_MIDNIGHT_TITLE, at(0), at(3)),
-        ev(THIRTEEN_HOUR_TITLE, at(6), at(19)),
-        ev("Fixture Arc One Eighty Degrees", at(10, 30), at(13, 30)),
-        ev("Fixture Arc Before Midnight", at(21), at(0, 30, day=1)),
-    ),
-    at(5),
-    about="an arc label at 180 degrees, either side of 00:00, and a long "
-    "title on a 13-hour event",
-    labels=tuple(
-        (s, "whole" if s == THIRTEEN_HOUR_TITLE else "truncated")
-        for s in _HALF_AND_SEAM_SUMMARIES
-    ),
-    orientations=tuple((s, "arc") for s in _HALF_AND_SEAM_SUMMARIES),
-)
-
-# An arc label centered at 75 degrees that runs across 90 degrees, over
-# about 90 degrees of arc. The 30-minute filler puts it in the outer of two
-# rings and, like the umlaut card's base, has no room for a label either way.
-# The title is longer than two concentric lines hold.
-ACROSS_NINETY_TITLE = (
-    "Fixture Across Ninety With A Title Longer Than Its Wedge Holds On Two "
-    "Lines Of Arc"
-)
-ARC_ACROSS_NINETY = Fixture(
-    "arc_across_ninety",
-    one(
-        "calendar.fixture_arcs",
-        ev(ACROSS_NINETY_TITLE, at(2), at(8)),
-        ev("Fixture Filler", at(3), at(3, 30)),
-    ),
-    at(1),
-    about="an arc label running across 90 degrees",
-    labels=((ACROSS_NINETY_TITLE, "truncated"), ("Fixture Filler", "hidden")),
-    orientations=((ACROSS_NINETY_TITLE, "arc"),),
-)
-
-# Four rings and a fifth event, so a "+N" mark sits in the innermost ring
-# beside a wedge there, and a wedge continuing past midnight with its
-# continuation arrow.
-ARC_BESIDE_MARKS = Fixture(
-    "arc_beside_marks",
-    one(
-        "calendar.fixture_arcs",
-        *walls("Fixture Wall", at(9), 14),
-        ev("Fixture Over", at(10), at(12)),
-        ev("Fixture Overnight With A Long Title", at(19), at(2, day=1)),
-    ),
-    at(8),
-    about="wedges beside a +N mark and a continuation arrow",
-    labels=(
-        ("Fixture Wall 1", "whole"),
-        ("Fixture Wall 2", "whole"),
-        ("Fixture Wall 3", "whole"),
-        ("Fixture Wall 4", "truncated"),
-        ("Fixture Overnight With A Long Title", "truncated"),
-    ),
-    orientations=(
-        ("Fixture Wall 1", "arc"),
-        ("Fixture Wall 2", "arc"),
-        ("Fixture Wall 3", "arc"),
-        ("Fixture Wall 4", "arc"),
-        ("Fixture Overnight With A Long Title", "arc"),
-    ),
-)
-
-ARC_FIXTURES = (
-    ARC_TIE,
-    ARC_BLANK_TITLE,
-    ARC_UMLAUT_EMOJI,
-    ARC_QUARTERS,
-    ARC_HALF_AND_SEAM,
-    ARC_ACROSS_NINETY,
-    ARC_BESIDE_MARKS,
-)
-
-
-# ---------------------------------------------------------------------------
-# Labels of more than one line: "Park hike with Flora" over 3 hours
-# on a 1-ring day, a 2-hour wedge with a long title, a word longer than
-# any line, a title with doubled spaces, text left over after the last
-# line, wrapped labels on both halves of the dial in both orientations, on
-# 1- and 2-ring days at 380 px; and a wedge whose two orientations truncate
-# its title to the same shown count (a tie, so radial). Per summary,
-# ``orientations`` names the orientation, unless the two are close. On a
-# ring this thick, three or four radial lines and four or five arc lines
-# hold about as much of a long title, so the browser render judges whichever
-# it measures.
-# ---------------------------------------------------------------------------
-
-PARK_HIKE = "Park hike with Flora"
-SWIMMING = "Fixture Swimming Lesson"
-LONG_WORD_TITLE = "Kindergeburtstagsfeier mit Torte"
-DOUBLED_SPACES = "  Fixture  Doubled   Spaces "
-LEFTOVER_TITLE = (
-    "Fixture Leftover Words On A Long Evening That No Wedge Could Ever "
-    "Hold In Full"
-)
-WRAP_ONE_RING = Fixture(
-    "wrap_one_ring",
-    one(
-        "calendar.fixture_wraps",
-        ev(SWIMMING, at(2), at(5)),
-        ev(LONG_WORD_TITLE, at(9), at(11)),
-        ev(PARK_HIKE, at(14), at(17)),
-        ev(DOUBLED_SPACES, at(17), at(20)),
-        ev(LEFTOVER_TITLE, at(20), at(23)),
-    ),
-    at(1),
-    about="Park hike with Flora over 3 hours on a 1-ring day, a word longer "
-    "than any line, doubled spaces, leftover text, wrapped radial labels "
-    "on both halves",
-    labels=(
-        (SWIMMING, "whole"),
-        (LONG_WORD_TITLE, "truncated"),
-        (PARK_HIKE, "whole"),
-        (DOUBLED_SPACES, "whole"),
-    ),
-    orientations=(
-        (SWIMMING, "radial"),
-        (LONG_WORD_TITLE, "radial"),
-        (PARK_HIKE, "radial"),
-        (DOUBLED_SPACES, "radial"),
-    ),
-    lines=(
-        (SWIMMING, "wrapped"),
-        (LONG_WORD_TITLE, "one"),
-        (PARK_HIKE, "wrapped"),
-        (DOUBLED_SPACES, "wrapped"),
-    ),
-)
-
-# A 2-ring day: two 2-hour wedges with long titles in the outer, 37 px
-# ring, one on each half of the dial, each beside a 30-minute event that
-# puts it there (and, like the umlaut card's base, has no room for a label
-# either way). One radial line holds about 4 characters there, two
-# concentric arc lines about 14: text is left over after the last line.
-WRAP_UPPER = "Fixture Wrapped Arc In The Upper Half Of The Dial"
-WRAP_LOWER = "Fixture Wrapped Arc In The Lower Half Of The Dial"
-WRAP_TWO_RINGS = Fixture(
-    "wrap_two_rings",
-    one(
-        "calendar.fixture_wraps",
-        ev(WRAP_UPPER, at(2), at(4)),
-        ev("Fixture Base Upper", at(2, 30), at(3)),
-        ev(WRAP_LOWER, at(14), at(16)),
-        ev("Fixture Base Lower", at(14, 30), at(15)),
-    ),
-    at(1),
-    about="2-hour wedges with long titles on a 2-ring day, wrapped arc "
-    "labels on both halves",
-    labels=(
-        (WRAP_UPPER, "truncated"),
-        (WRAP_LOWER, "truncated"),
-        ("Fixture Base Upper", "hidden"),
-        ("Fixture Base Lower", "hidden"),
-    ),
-    orientations=((WRAP_UPPER, "arc"), (WRAP_LOWER, "arc")),
-    lines=((WRAP_UPPER, "wrapped"), (WRAP_LOWER, "wrapped")),
-)
-
-# A 3-ring day (24 px rings): in the innermost ring an 84-minute wedge whose
-# arc and radius both hold "iii…" but not "iiiW…" (the "W" is about 11 px
-# wide), so both orientations show 3 graphemes: a tie, below the whole title,
-# which is radial. The first word is wider than any line, so neither
-# orientation can wrap.
-TIE_TITLE = "iiiWWWWWW Tie"
-WRAP_TIE_TRUNCATED = Fixture(
-    "wrap_tie_truncated",
-    one(
-        "calendar.fixture_wraps",
-        ev("Fixture Tie Ring A", at(6), at(18)),
-        ev("Fixture Tie Ring B", at(7), at(17)),
-        ev(TIE_TITLE, at(10), at(11, 24)),
-    ),
-    at(5),
-    about="both orientations truncate to the same shown count",
-    labels=((TIE_TITLE, "truncated"),),
-    orientations=((TIE_TITLE, "radial"),),
-    lines=((TIE_TITLE, "one"),),
-)
-
-# A 1-ring day (rings 50-126 px, middle 88): a 4-hour wedge on the upper half,
-# 01:00-05:00, whose title's first word, "Schwimmunterricht" (about 106 px in
-# Roboto, 112 px by the offline estimate), is too long for the outer of two arc
-# lines a line box apart (radius 95.5, about 97 px of arc) but fits on the
-# outer of two lines spread toward the ring's edges (radius 110 or more, about
-# 112 px and up), while "Halle" still fits on the inner one. The lines need
-# only not overlap and center on the middle radius, so the arc's best text is
-# the whole title on two lines; along the radius no line holds the first word
-# (one line holds about "Schwimmu…"). Expected: arc, whole, wrapped.
-SPREAD_TITLE = "Schwimmunterricht Halle"
-WRAP_SPREAD_ARC = Fixture(
-    "wrap_spread_arc",
-    one(
-        "calendar.fixture_wraps",
-        ev(SPREAD_TITLE, at(1), at(5)),
-    ),
-    at(6),
-    about="a 2-word title with a long first word on a 4-hour wedge on the "
-    "upper half of a 1-ring day: arc lines spread apart",
-    labels=((SPREAD_TITLE, "whole"),),
-    orientations=((SPREAD_TITLE, "arc"),),
-    lines=((SPREAD_TITLE, "wrapped"),),
-)
-
-# The same 1-ring day and 4-hour wedge (01:00-05:00, upper half), a title that
-# breaks into three arc lines whose middle word, "Weihnachtsstück" (93 px in
-# Roboto, 99 px by the offline estimate), is the longest. Evenly spaced lines
-# put the middle one on the ring's middle radius (88), about 90 px of arc in
-# Roboto, at any spread. A line between the outermost and innermost is free,
-# though: packed a line box inside the outermost (radius 91.5 or more), it
-# holds the word, with "Theaterprobe" (72 px) on the outermost and "Aula" (25
-# px) on the innermost. Even spacing shows "Theaterprobe" / "Weihnachtss…".
-# Expected: arc, whole, wrapped on three lines.
-PACKED_TITLE = "Theaterprobe Weihnachtsstück Aula"
-WRAP_PACKED_ARC = Fixture(
-    "wrap_packed_arc",
-    one(
-        "calendar.fixture_wraps",
-        ev(PACKED_TITLE, at(1), at(5)),
-    ),
-    at(6),
-    about="a 3-word title with the longest word in the middle on a 4-hour "
-    "wedge on the upper half of a 1-ring day: the middle arc line off the "
-    "middle radius",
-    labels=((PACKED_TITLE, "whole"),),
-    orientations=((PACKED_TITLE, "arc"),),
-    lines=((PACKED_TITLE, "wrapped"),),
-)
-
-# Offline only (not in WRAP_FIXTURES, so not rendered in a browser: it is built
-# on the offline estimate of 6.6 px a character, and the window it needs is a
-# few degrees wide). A 1-ring day, a 2-hour-40 wedge on the upper half,
-# 21:20-24:00, of an event that continues past the day, so a continuation arrow
-# sits at the wedge's end about the ring's middle radius. The title breaks into
-# four arc lines; the third, "Badesee" (7 characters), fits on no circle that
-# crosses the arrow's reach (the lines packed a line box inside the outermost
-# put it on radius 87.5, cut short by the arrow), but fits on radius 73.5,
-# clear of it, with "Nachtangeln", "Fischerhof" and "Nord" on circles 117.5,
-# 102.5 and 58.5.
-ARROW_TITLE = "Nachtangeln Fischerhof Badesee Nord"
-WRAP_ARC_BESIDE_ARROW = Fixture(
-    "wrap_arc_beside_arrow",
-    one(
-        "calendar.fixture_wraps",
-        ev(ARROW_TITLE, at(21, 20), at(1, day=1)),
-    ),
-    at(12),
-    about="a 4-word title on a wedge ending at a continuation arrow: an arc "
-    "line between the outermost and innermost moved clear of the arrow",
-    labels=((ARROW_TITLE, "whole"),),
-    orientations=((ARROW_TITLE, "arc"),),
-    lines=((ARROW_TITLE, "wrapped"),),
-)
-
-WRAP_FIXTURES = (
-    WRAP_ONE_RING,
-    WRAP_TWO_RINGS,
-    WRAP_TIE_TRUNCATED,
-    WRAP_SPREAD_ARC,
-    WRAP_PACKED_ARC,
+NAME_FIXTURES = (
+    *NAMES_EVERYDAY,
+    NAMES_BEFORE_THE_TURNS,
+    NAMES_AFTER_THE_TURNS,
+    NAMES_AT_THE_QUARTERS,
+    NAMES_LONG,
+    NAMES_SHORT,
+    *NAMES_FOUR_RINGS,
+    NAMES_BESIDE_BARS,
+    NAMES_BESIDE_MARKS,
+    NAMES_IN_PROGRESS,
+    NAMES_OF_ODD_TEXT,
+    NAMES_ON_LINES,
 )
 
 
@@ -2376,7 +1766,7 @@ WRAP_FIXTURES = (
 # dials, a sun icon at 00:00 and one at 23:59, travel icons merged and
 # moved beside each, and `show_sun: false`. The browser render runs its
 # gutter checks on every fixture; these put icons at the top of the
-# dial, right over the "0" numeral and its tick, with a ring-0 wedge under
+# dial, right over the "0" numeral, with a ring-0 wedge under
 # every other numeral. The two seam sun icons are on separate cards, since
 # icons 15 seconds apart overlap and only one of them can take the
 # pointer. Neither card has a usable twilight (its far-off dawn or dusk is
@@ -2486,7 +1876,7 @@ GUTTER_SUNSET_SEAM, GUTTER_SUNSET_SEAM_NARROW = _seam_fixtures(
 )
 GUTTER_SHOW_SUN_FALSE = _gutter_fixture(
     "gutter_show_sun_false",
-    "`show_sun: false` on a 380 px dial (ticks stay in the sky band)",
+    "`show_sun: false` on a 380 px dial",
     _SUNRISE_SEAM_SKY,
     _AFTER_MIDNIGHT_TRIPS,
     None,
@@ -2495,7 +1885,7 @@ GUTTER_SHOW_SUN_FALSE = _gutter_fixture(
 )
 GUTTER_SHOW_SUN_FALSE_NARROW = _gutter_fixture(
     "gutter_show_sun_false_narrow",
-    "`show_sun: false` on a 280 px dial (ticks stay in the sky band)",
+    "`show_sun: false` on a 280 px dial",
     _SUNRISE_SEAM_SKY,
     _AFTER_MIDNIGHT_TRIPS,
     None,
@@ -3084,7 +2474,7 @@ WEATHER_FAHRENHEIT = _weather_fixture(
 )
 WEATHER_SHOW_SUN_FALSE = _weather_fixture(
     "weather_show_sun_false",
-    "`show_sun: false` with a forecast (the day/night stripe dark)",
+    "`show_sun: false` with a forecast (no day and night line)",
     WeatherCard(day_forecast()),
     config={"show_sun": False},
     sun=None,
@@ -3385,9 +2775,7 @@ ALL_FIXTURES = (
     + SUN_FIXTURES
     + tuple(f for f in RIM_FIXTURES if f.sun is None)
     + tuple(f for f in TRAVEL_FIXTURES if f.sun is None)
-    + RADIAL_FIXTURES
-    + ARC_FIXTURES
-    + WRAP_FIXTURES
+    + NAME_FIXTURES
     + tuple(f for f in GUTTER_FIXTURES if f.sun is None)
     + tuple(f for f in ALARM_FIXTURES if f.sun is None)
     + tuple(f for f in WEATHER_FIXTURES if f.sun is None)

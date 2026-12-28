@@ -16,30 +16,38 @@ Roboto, the font Home Assistant draws the card in, which is not in this repo:
 ``--roboto`` names a folder holding ``Roboto-Regular.woff2`` (and
 ``-Medium``, ``-Bold``), such as ``hass_frontend/static/fonts/roboto`` of the
 ``home-assistant-frontend`` Python package. Without it the page falls back to
-another font, and the label checks of the closely tuned fixtures fail.
+another font, and the check with a font that loads late is inconclusive.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import threading
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from tests import sectograph_card_fixtures as fx
+from tests import sectograph_card_names as names
 from tests import sectograph_card_runtime as rt
 from tests.repo import REPO_ROOT
+from tests.sectograph_card_ink import Ink, same
 
 MODULE_PATH = Path(__file__).with_name("sectograph_fixture_render.mjs")
 LIT_PATH = REPO_ROOT / "lit-core-3.3.3.min.js"
 ROBOTO_WEIGHTS = {"Regular": 400, "Medium": 500, "Bold": 700}
+# Roboto once more, under a name of its own, which the server holds back.
+LATE_FONT = "late.woff2"
+LATE_FONT_S = 0.5
 
-_LABELS = fx.RADIAL_FIXTURES + fx.ARC_FIXTURES + fx.WRAP_FIXTURES
+_LABELS = fx.NAME_FIXTURES
 _WEATHER = fx.WEATHER_FIXTURES + fx.MARK_FIXTURES
 _SUN = fx.RIM_FIXTURES + fx.GUTTER_FIXTURES
 _TRAVEL = fx.TRAVEL_FIXTURES + fx.ALARM_FIXTURES
@@ -47,31 +55,62 @@ _RINGS = tuple(
     f for f in fx.ALL_FIXTURES if f not in _SUN + _TRAVEL + _LABELS + _WEATHER
 )
 
-# The render in parts, each on a page of its own. The module takes the font
-# of a hidden label from the first label the page shows, so the same card
-# leads every group. The weather cards stay together: some of their checks
-# need one card of several to exercise them.
+# The render in parts, each on a page of its own. The weather cards stay
+# together: some of their checks need one card of several to exercise them.
 GROUPS: dict[str, tuple[fx.Fixture, ...]] = {
     "rings": _RINGS,
-    "sun": (_RINGS[0], *_SUN),
-    "travel": (_RINGS[0], *_TRAVEL),
-    "labels": (_RINGS[0], *_LABELS),
-    "weather": (_RINGS[0], *_WEATHER),
+    "sun": _SUN,
+    "travel": _TRAVEL,
+    "labels": _LABELS,
+    "weather": _WEATHER,
 }
 
 # Runs in the page, with ``render_options()`` as its argument.
 PAGE_SCRIPT = """async (o) => {
-  await Promise.all([400, 700].map((w) => document.fonts.load(`${w} 12px Roboto`)));
+  await Promise.all([400, 500, 700].map((w) => document.fonts.load(`${w} 12px Roboto`)));
   const url = URL.createObjectURL(
     new Blob([o.moduleSource], { type: 'text/javascript' }));
   try {
     const mod = await import(url);
     return await mod.run({
-      cardSource: o.cardSource, fixtures: o.fixtures, litUrl: o.litUrl });
+      cardSource: o.cardSource, namesSource: o.namesSource,
+      fixtures: o.fixtures, litUrl: o.litUrl });
   } finally {
     URL.revokeObjectURL(url);
   }
 }"""
+
+
+# The offline reader's colors are compared at this many places of the dial.
+INK_PLACES = 4000
+
+
+def offline(fixture: fx.Fixture, card: Path) -> rt.Frame:
+    """*card* as the offline tests' runner shows it."""
+    scenario = replace(fixture.scenario(), width=fixture.width)
+    return rt.render(scenario, card).frames[0]
+
+
+def ink(frame: rt.Frame) -> list[list[float]]:
+    """What the offline tests' ``Ink`` reads at places spread evenly over the
+    dial, but not within half a px of an edge: the angle, the px from the
+    center and the color. A browser puts boxes on whole px, which is another
+    half off the middle of a dial of odd width."""
+    # The disc of a "+N" mark lies under text, which ``Ink`` doesn't read.
+    read = Ink(frame, skip=("overflow-mark",))
+    off = 1 if read.half % 1 else 0.5
+    out = []
+    for k in range(INK_PLACES):
+        share = math.sqrt((k + 0.5) / INK_PLACES)
+        at = (k * 137.508 % 360, (read.half - off) * share)
+        color = read.at(*at)
+        around = [
+            read.at(at[0], at[1] + dr, dx)
+            for dr, dx in ((off, 0), (-off, 0), (0, off), (0, -off))
+        ]
+        if all(same(color, other, 4) for other in around):
+            out.append([*at, color.r, color.g, color.b])
+    return out
 
 
 def render_options(
@@ -82,6 +121,7 @@ def render_options(
     return {
         "moduleSource": MODULE_PATH.read_text(encoding="utf-8"),
         "cardSource": card.read_text(encoding="utf-8"),
+        "namesSource": names.MODULE_PATH.read_text(encoding="utf-8"),
         "fixtures": [f.render_payload() for f in fixtures],
         "litUrl": f"/{LIT_PATH.name}",
     }
@@ -94,6 +134,11 @@ def _page(fonts: Sequence[str]) -> str:
         for name, weight in ROBOTO_WEIGHTS.items()
         if f"Roboto-{name}.woff2" in fonts
     )
+    if LATE_FONT in fonts:
+        faces += (
+            "@font-face { font-family: 'Fixture Late'; font-weight: 500 700; "
+            f"src: url(/{LATE_FONT}) format('woff2'); }}\n"
+        )
     return (
         '<!doctype html>\n<meta charset="utf-8">\n'
         "<title>Sectograph fixtures</title>\n"
@@ -118,12 +163,15 @@ def page_server(
             font = roboto / f"Roboto-{name}.woff2"
             if font.is_file():
                 files[f"/{font.name}"] = ("font/woff2", font.read_bytes())
+                files[f"/{LATE_FONT}"] = files[f"/{font.name}"]
     page = _page([path[1:] for path in files])
     files["/"] = ("text/html", page.encode())
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             kind, body = files.get(self.path, ("text/plain", b"not found"))
+            if self.path == f"/{LATE_FONT}":
+                time.sleep(LATE_FONT_S)
             self.send_response(200 if self.path in files else 404)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
@@ -199,9 +247,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     ok = True
     with page_server(args.roboto) as base:
         for name in args.group or GROUPS:
-            results = render(
-                base, render_options(GROUPS[name], args.card), args.browser
-            )
+            options = render_options(GROUPS[name], args.card)
+            for payload, fixture in zip(
+                options["fixtures"], GROUPS[name], strict=True
+            ):
+                frame = offline(fixture, args.card)
+                payload["expect"] |= {
+                    "ink": ink(frame),
+                    "names": names.read(frame),
+                    "remounts": fixture is fx.NAMES_ON_LINES,
+                }
+            results = render(base, options, args.browser)
             out[name] = results
             ok = ok and results["ok"]
             print(

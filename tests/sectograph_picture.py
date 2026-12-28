@@ -125,7 +125,7 @@ FORECAST = [
 # Runs in the page with ``scene()``: loads the card, gives it the invented
 # Home Assistant and waits until it has drawn the events.
 PAGE_SCRIPT = """async (scene) => {
-  await Promise.all([400, 700, 900].map(
+  await Promise.all([400, 500, 700].map(
     (w) => document.fonts.load(`${w} 12px Roboto`)));
   await import(scene.card);
   const card = document.createElement(scene.tag);

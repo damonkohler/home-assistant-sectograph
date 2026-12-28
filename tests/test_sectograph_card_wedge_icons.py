@@ -1,19 +1,18 @@
 """Travel icons in their wedges (``custom:sectograph-card``).
 
-The plan Sectograph Icons and Weather Graphs, criteria 3 to 5: a trip's icon
-sits in its own wedge, a 12 px box centered on the middle angle of the wedge's
-part of the dial day with its outer side 1 px inside the ring band, when the
-box is at least 1 px from both sides of the wedge. Trips are placed by leave
-time, then by place in ``transit_entities``; one whose box would overlap a
-placed icon stays in the gutter, and only gutter icons are laid out and merged.
+Criterion 11 of the plan "Sectograph Bold Look": a trip's icon sits in its own
+wedge, 10 px across and level, on the middle angle of the wedge's part of the
+dial day, its middle 10 px inside the ring band, when a 10 px circle there keeps
+2 px from both sides of the wedge. Trips are placed by leave time, then by place
+in ``transit_entities``; one whose box would overlap a placed icon stays in the
+gutter, and only gutter icons are laid out and merged.
 
 What is checked where:
 
-* here, offline: each icon's angle, mode and read-out, the past trips'
+* here, offline: each icon's angle, turn, mode and read-out, the past trips'
   opacity, and that the icon is its path alone, with no background. Its
-  contrast on every event color is in ``test_sectograph_card_colors.py``, its
-  turn in ``test_sectograph_card_upright_icons.py`` and the marks beside it in
-  ``test_sectograph_card_weather_marks.py``;
+  contrast on every event color is in ``test_sectograph_card_colors.py`` and
+  the marks beside it in ``test_sectograph_card_weather_marks.py``;
 * by the browser fixture render (``tests/sectograph_fixture_render.mjs``, its
   ``in_wedge`` verdict): the box's size and distance from the center, what
   covers what, the contrast and the missing background as painted, and where
@@ -27,6 +26,7 @@ import json
 import pytest
 
 from tests import sectograph_card_fixtures as fx
+from tests import sectograph_card_geometry as geo
 from tests import sectograph_card_mdi as mdi
 from tests import sectograph_card_runtime as rt
 from tests import sectograph_card_trips as trips
@@ -40,23 +40,26 @@ def _instant(text: str) -> str:
     return fx.at(int(text[:2]), int(text[3:5]), day=int(text[5:] or 0))
 
 
-# The ring band ends 126 px from the center of a 380 px dial, so a box's inner
-# corners lie 6 px either side of its middle and 126 - 1 - 12 = 113 px out. At
-# half the wedge's width, h, they are 113 sin h - 6 cos h px from its sides:
-# 1.16 px for 29 minutes (h = 3.625) and 0.91 px for 28. On a 280 px dial, 63
-# sin h - 6 cos h: 1.03 px for 51 minutes and 0.89 px for 50. Two boxes overlap
-# when their middles are less than twice atan(6 / 113), 24.3 minutes, apart; on
-# a 280 px dial twice atan(6 / 63), 43.5 minutes.
+# The ring band ends 126 px from the center of a 380 px dial, so an icon's
+# middle is 116 px out, and 116 sin h px from the wedge's sides at half its
+# width, h: 7.07 px for 28 minutes and 6.82 px for 27. On a 280 px dial, 66 px
+# out, 7.04 px for 49 minutes and 6.90 px for 48. Level boxes side by side at
+# 12:00 are clear of each other from 20 minutes on, or 35 on a 280 px dial; at
+# 03:00, where they lie corner to corner, from 28.
 @pytest.mark.parametrize(
     ("width", "row", "want"),
     [
-        (380, "Al 08:00 08:29", {"Al": 494.5}),
-        (380, "Al 08:00 08:28", {"Al": 480}),
-        (280, "Al 08:00 08:51", {"Al": 505.5}),
-        (280, "Al 08:00 08:50", {"Al": 480}),
-        # Only the part on the dial day counts, 28 of 60 and of 868 minutes ...
-        (380, "Al 23:32 00:32+1", {"Al": 1412}),
-        (380, "Al 14:00-1 00:28", {"Al": 0}),
+        (380, "Al 08:00 08:28", {"Al": 494}),
+        (380, "Al 08:00 08:27", {"Al": 480}),
+        (380, "Al 02:46 03:14", {"Al": 180}),
+        (380, "Al 02:46 03:13", {"Al": 166}),
+        (380, "Al 17:46 18:14", {"Al": 1080}),
+        (380, "Al 17:46 18:13", {"Al": 1066}),
+        (280, "Al 11:35 12:24", {"Al": 719.5}),
+        (280, "Al 11:35 12:23", {"Al": 695}),
+        # Only the part on the dial day counts, 27 of 60 and of 867 minutes ...
+        (380, "Al 23:33 00:33+1", {"Al": 1413}),
+        (380, "Al 14:00-1 00:27", {"Al": 0}),
         # ... and its middle, not the window's.
         (380, "Al 23:20 01:00+1", {"Al": 1420}),
         (380, "Al 23:30-1 00:40", {"Al": 20}),
@@ -73,12 +76,15 @@ def _instant(text: str) -> str:
             {"Al": 510, "Bo Di": 500, "Cy": 550},
         ),
         # Nor does one that is too short.
-        (380, "Al 08:00 08:28, Bo 08:02 08:40", {"Al": 480, "Bo": 501}),
-        # 30 minutes apart.
-        (380, "Al 08:00 09:00, Bo 08:30 09:30", {"Al": 510, "Bo": 540}),
-        (280, "Al 08:00 09:00, Bo 08:30 09:30", {"Al": 510, "Bo": 510}),
-        # 45 minutes apart.
-        (280, "Al 08:00 09:00, Bo 08:45 09:45", {"Al": 510, "Bo": 555}),
+        (380, "Al 08:00 08:27, Bo 08:02 08:40", {"Al": 480, "Bo": 501}),
+        # Overlapping trips, 22 and 18 minutes apart, then 30 and 26.
+        (380, "Al 11:19 12:19, Bo 11:41 12:41", {"Al": 709, "Bo": 731}),
+        (380, "Al 11:21 12:21, Bo 11:39 12:39", {"Al": 711, "Bo": 699}),
+        (380, "Al 02:15 03:15, Bo 02:45 03:45", {"Al": 165, "Bo": 195}),
+        (380, "Al 02:17 03:17, Bo 02:43 03:43", {"Al": 167, "Bo": 163}),
+        # 38 and 32 minutes apart.
+        (280, "Al 11:11 12:11, Bo 11:49 12:49", {"Al": 701, "Bo": 739}),
+        (280, "Al 11:14 12:14, Bo 11:46 12:46", {"Al": 704, "Bo": 706}),
         # A wedge of nearly six hours.
         (380, "Al 15:02 20:58", {"Al": 1080}),
     ],
@@ -86,10 +92,10 @@ def _instant(text: str) -> str:
 def test_each_icon_sits_in_its_wedge_or_in_the_gutter(
     width: int, row: str, want: dict[str, float]
 ) -> None:
-    """Criteria 3 to 5: where a card *width* px across shows the icons of the
+    """Criterion 11: where a card *width* px across shows the icons of the
     trips *row* (name, leave time, start), in minutes after midnight, by the
-    people each names. A trip in its wedge has its icon at the middle of its
-    part of the dial day, any other at its leave time, or at 00:00."""
+    people each names. A trip in its wedge has its icon, level, at the middle
+    of its part of the dial day, any other at its leave time, or at 00:00."""
     names, leaves, starts = zip(
         *(trip.split() for trip in row.split(", ")), strict=True
     )
@@ -109,11 +115,22 @@ def test_each_icon_sits_in_its_wedge_or_in_the_gutter(
             width=width,
         )
     )
+    icons = travel_icons.read_icons(frame)
     got = {
         " ".join(n for n in names if n in icon.tooltip): icon.angle * 4
-        for icon in travel_icons.read_icons(frame)
+        for icon in icons
     }
     assert got == pytest.approx(want, abs=0.1)
+    turns = [
+        geo.angle_gap(sun.css_rotation(frame, path) or 0, 0)
+        for icon in icons
+        if "in-wedge" in icon.element.classes
+        for path in icon.element.iter()
+        if path.tag == "path"
+    ]
+    assert turns == pytest.approx([0] * len(turns), abs=0.1), (
+        "an icon is not level"
+    )
 
 
 # What paints an HTML box, or adds to the fill of an SVG shape.
@@ -157,7 +174,7 @@ def _beside_the_path(frame: rt.Frame, icon: rt.Element) -> list[str]:
 def test_an_icon_in_its_wedge_shows_its_own_trip(
     clock: str, minutes: float, past: bool
 ) -> None:
-    """Criterion 3: an icon in its wedge shows its trip's mode, its tooltip is
+    """An icon in its wedge shows its trip's mode, its tooltip is
     its own trip's line alone (the 14:01 trip shares its window with the 14:06
     one), and it is at 35 % opacity once the trip's event has started, not
     while the trip is still in transit. Nothing but the icon itself paints: it

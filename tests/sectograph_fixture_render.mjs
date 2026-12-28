@@ -62,39 +62,27 @@
 //
 // An inconclusive measurement counts as a fail.
 //
-// The sun icons and the day/night rim (SUN_RIM_CHECKS) are reported per
-// fixture under `sun_rim`, beside the ring checks' `rings`. They need two
-// more interfaces:
-//   .rim                  the element(s) painting the day/night rim
-//   .marking              a tick mark, painted by the element itself (its
-//                         children hold the numerals)
+// The sun icons (SUN_RIM_CHECKS) are reported per fixture under `sun_rim`,
+// beside the ring checks' `rings`.
 // `sun_icons`, on every fixture with `expect.sun`: each marker carries its
 // icon name (mdi:weather-sunset-up / -down) as an attribute value inside
 // it and draws that icon's @mdi/js path (SUN_ICONS); the icon box (the
 // path's 24-unit grid at its scale on screen) is at least 12 px; the
 // marker paints within 5 minutes of its time; hovering over it and
 // pressing it show its name and a time within 5 minutes.
-// `twilight_rim` and `plain_rim`, on a fixture with `expect.rim`: the rim's
-// colour per
-// RIM_BIN_DEG of dial angle is read from the dial rendered with every
-// other painter hidden (RIM_HIDE), over the pixels the .rim elements
-// change (their footprint: the same render with .rim hidden differs
-// there); an angle the footprint misses reads as the dial's own colour.
-// "gradient": one day colour from sunrise to sunset, one night colour from
-// dusk to dawn, each twilight stretch neither of them and moving one way,
-// boundaries within 5 minutes, day and night at least 1.5:1. "switch": the
-// same with night from sunset to sunrise and no twilight. "none": every
-// pixel of that render is the dark dial (#252526).
-// `rim_contrast`, on a colored rim: the footprint shares no painted area
-// with the numerals or any event wedge, label or transit wedge, nor does
-// either sun icon; each tick (by its nearest 3.75-degree step) and each
-// sun icon paints over the rim and is at least 3:1 against every rim
-// colour under its painted area. Both are read from a joint render, the
-// rim render with the ticks (or the sun markers) shown too: over the rim's
-// footprint, at least STACKING_SHARE of the tick's or icon's strongly
-// painted pixels must be its isolated render painted over the rim render
-// (so a rim painted on top fails), and its colour is the median of those
-// pixels as the joint render paints them.
+//
+// The rest of the look (LOOK_CHECKS, measureLook) is reported per fixture
+// under `look`, on every fixture.
+// `ink`: the dial without its text, icons and marks, drawn SHARP times the
+// card's size, has the colors that the offline tests' reader gives
+// (tests/sectograph_card_ink.py) at every place of `expect.ink`: its angle,
+// its px from the center and the color's red, green and blue. The pixel beside
+// it may have the color instead, since a corner paints part of a pixel. So
+// what those tests find about the surface, the center's ring, the hand, the
+// line, the graphs, the wedges and the trips holds as painted.
+// `center`: .time and, below it, .day lie inside the center's ring.
+// `numerals`: one .hour per hour, upright, at its hour's angle, all on one
+// circle.
 //
 // The travel icons (TRAVEL_CHECKS, reported per fixture under `travel`)
 // need one more interface:
@@ -114,16 +102,14 @@
 // one neither merged nor moved paints (mean angle) within 5 minutes of its
 // anchor and shows its trip's mode icon.
 // `in_wedge` (measureInWedge): the icon of each trip with a `wedge` has a
-// WEDGE_ICON_PX box where inWedgeIcon looks for it, 1 px inside the wedge's
-// outer edge as painted (BOX_SLACK_PX each), no event label paints there, and
+// WEDGE_ICON_PX box where inWedgeIcon looks for it, its middle 10 px inside
+// the rings' outer edge (BOX_SLACK_PX), no event label paints there, and
 // BESIDE_ICON_PX outside each side of it the pointer is not on the icon.
 // Apart from its path the icon paints nothing, so it has no background of its
 // own. Unless the trip is past, the whole dial is the dial without the icon's
 // path with that path painted over it (so nothing covers it), and its colour
-// is at least 3:1 against every pixel under it as the card would paint that
-// without white and with no other trip's wedge: no glow of a current event, no
-// outline of an arrow. So it is judged against its trip's wedge and the events
-// and bars over that wedge, and against nothing else.
+// is at least 3:1 against every pixel under it, but those in or beside white: a
+// current event's outline and the light edge of an arrow or a bar.
 // `merges_and_moves`: the gutter icons are simulated (travelLayout) with the
 // icon boxes as the page lays them out (each icon's 24-unit box, turned
 // with it; one travel icon's box is turned to every anchor), and each
@@ -132,10 +118,9 @@
 // or, when moved, on the side away from the sun icon with its box 0 to
 // MOVE_GAP_MAX_PX from the sun icon's box. No two gutter icon boxes, and
 // no travel and sun icon box, overlap.
-// `cover_and_contrast`, on a colored rim: no gutter icon shares painted area
-// with the numerals, an event wedge or label, a transit wedge, a sun icon or
-// another icon, and each is at least 3:1 against every rim colour under
-// its painted area in the joint render (contrastOnRim).
+// `cover`: no gutter icon shares painted area with the numerals, an event
+// wedge or label, a transit wedge, a sun icon or another icon (the gutter's
+// `edge_icons` judges its contrast).
 // `details`: hovering over an icon shows the details of every trip of
 // its group and names no other trip; hovering over a travel wedge where no
 // event wedge, "+N" mark or in-wedge icon covers it shows the details of every
@@ -144,186 +129,25 @@
 // value.
 // `excluded`: no icon names an excluded sensor's leave time.
 //
-// The labels (LABEL_CHECKS) are reported per fixture under `labels`, on
-// every event wedge of every fixture. A label is radial (one or more lines
-// along the radius) or an arc label (one or more lines along circles about
-// the dial's center). The words of a label of one radial line come first;
-// the arc reading, the choice and the lines of a label of more than one
-// line follow. As measureLabels reads them:
-//   axis          the direction the label's text runs: the inline
-//                 direction (writing-mode, direction) of each text-bearing
-//                 element under its transform (the nearest SVG element's
-//                 screen CTM, then any CSS transform of the HTML between)
-//   angle         of the label's midpoint seen from the dial's center,
-//                 taken from the axis itself (on the side of the center
-//                 its painted glyphs lie), so exactly 180 reads as 180
-//   visible text  the shown string (its own text, or for a box clipped
-//                 with text-overflow: ellipsis, the longest prefix whose
-//                 width plus "…" fits the box), LABEL_LINE_PX tall unless
-//                 its line-height says otherwise
-//   fits centered a rectangle of the visible text's measured width (in the
-//                 label's own font, so bold for an in-progress wedge; a
-//                 hidden label in the card's first shown label's) and the
-//                 line box's height, its midpoint at the ring's middle
-//                 radius, lying (sampled every FIT_SAMPLE_PX) inside the
-//                 wedge's painted SVG geometry (isPointInFill), outside
-//                 every in-wedge icon's box, every "+N" mark,
-//                 continuation arrow and zero-duration
-//                 bar, and between the ring's inner and outer radius (read
-//                 from the outlines of the ring's wedges and bars), at some
-//                 angle within the wedge (scanned every FIT_STEP_DEG).
-// A width fits "surely" when it fits grown by FIT_MARGIN_PX at each end
-// (and the line box by FIT_THICK_MARGIN_PX at each side), and "at all" when
-// it fits shrunk by the same; in between the verdict is left open.
-//
-// Arc labels and the choice of orientation, as measureLabels reads them
-// (one line per label):
-//   title         the summary, runs of whitespace collapsed, trimmed
-//   glyphs        each glyph of a shown label (labelGlyphs): for SVG text,
-//                 its glyph cell's center (getExtentOfChar) and its start
-//                 and end on the line (getStartPositionOfChar,
-//                 getEndPositionOfChar), under the <text>'s screen CTM;
-//                 for HTML text, each grapheme's box center (a Range) and
-//                 the carrier's axis as its direction. A glyph's tops point
-//                 to the left of its direction of travel.
-//   orientation   of a shown label, from its first glyph: radial when its
-//                 direction lies within 45 degrees of the radius through
-//                 its center (glyphOrientation), arc otherwise
-//   arc line      its circle: the radius halfway between the least and the
-//                 greatest distance of its glyph centers from the dial's
-//                 center (arcReading); its angle: halfway along the arc
-//                 from its first glyph's start to its last glyph's end, in
-//                 the direction it runs; its visible text: that arc, as
-//                 thick as the line box, about the circle
-//   arc fit       for a string not shown, a band LABEL_LINE_PX thick about
-//                 the ring's middle radius, as long as the string's
-//                 laid-out width, along that circle (arcFitter): surely
-//                 when the width grown by FIT_MARGIN_PX at each end spans
-//                 its angle at the band's inner edge, at all when the width
-//                 shrunk by the same spans it at the band's outer edge (the
-//                 line's own circle lies somewhere in the band); the band
-//                 must lie in the wedge's painted area less every "+N"
-//                 mark, continuation arrow and zero-duration bar, and in
-//                 the ring (sampled every FIT_SAMPLE_PX), over one run of
-//                 angles at least that long, and span at most ARC_MAX_DEG
-//   best count    per orientation, the shown count of the best text
-//                 (bestCounts): the title's grapheme count when the whole
-//                 title fits, else that of the longest prefix of at least 3
-//                 graphemes (a trailing space not counted) whose text plus
-//                 "…" fits, else 0; "sure" when read with sure fits, "any"
-//                 with fits at all
-//   choice        (chooseOrientation) arc when the arc's sure count beats
-//                 the radial's any count; radial when the arc's any count
-//                 is at most the radial's sure count (a tie is radial);
-//                 hidden when both any counts are 0; otherwise open.
-//   lines         of a shown label (groupLines): its glyphs in reading
-//                 order, a new line wherever a glyph's center lies more
-//                 than half the line box from the line so far (an arc
-//                 label: in distance from the dial's center; a radial
-//                 label: across its first glyph's direction); each line's
-//                 text is its glyphs' characters with single spaces where
-//                 whitespace separates them, and the label's shown text is
-//                 its lines joined by single spaces. A label's angle is
-//                 read from the whole block: an arc label's, the middle of
-//                 the angles its lines' visible text covers; a radial
-//                 label's, the middle of the box (along and across its
-//                 axis) holding every line's visible text. A radial line's
-//                 visible text runs from its first glyph's start (an SVG
-//                 glyph's own; an HTML glyph's box center less half its
-//                 width) along its laid-out width, its line box about its
-//                 glyphs' mean offset; an arc line's is as above.
-//   multi-line fit  a text fits on 2 to MULTI_MAX_LINES lines
-//                 (radialMultiFitter, arcMultiFitter) when it breaks at its
-//                 spaces into that many non-empty lines (fitsInLines), each
-//                 no wider than its slot's room: radial slots side by
-//                 side, `pitch` apart about the radius at an angle in the
-//                 wedge (radialSlotOffsets, scanned every MULTI_STEP_DEG),
-//                 each a rectangle centered on the ring's middle radius;
-//                 arc slots on concentric circles (arcArrangementCaps)
-//                 whose outermost and innermost lie `sep` either side of
-//                 the ring's middle radius, `sep` half a line box per
-//                 pair of lines or wider by MULTI_SPREAD_STEP_PX / 2 at a
-//                 time while the bands stay in the ring, and whose lines
-//                 between them lie anywhere a line box or more apart, on
-//                 a lattice MULTI_SPREAD_STEP_PX / 2 fine (the rule asks
-//                 only that lines not overlap and center on the middle
-//                 radius), each along the longest run of angles where its
-//                 band lies in the wedge (at most ARC_MAX_DEG). The first
-//                 line takes the side the
-//                 glyph tops point to (for an arc label, read from the
-//                 wedge's middle angle). Surely: the line box and pitch
-//                 grown by MULTI_THICK_MARGIN_PX each side and each line's
-//                 room shrunk by MULTI_MARGIN_PX each end (read at an arc
-//                 band's inner edge; a radial line's room also less the
-//                 move inward that centers its distances from the dial's
-//                 center on the middle radius); at all: the
-//                 same shrunk and grown (read at its outer edge). An
-//                 orientation's best count takes the better of one line
-//                 and several. The lines of a fitting text keep their
-//                 reading order (the first on the glyph tops' side).
-// `lines`, per shown label of more than one line: its lines joined
-// are the title or a prefix of it plus "…" with "…" only at the end of the
-// last line (every break at a space); the text does not surely fit on
-// fewer lines in its orientation; no two lines' visible text overlaps by
-// more than LINE_OVERLAP_TOLERANCE_PX; read in order, the lines run from
-// the side the glyph tops point to (arc: outermost first when the tops
-// point away from the center, innermost first otherwise; radial: each
-// line further toward the tops than the next). The other label checks
-// apply to each line (each arc line on its circle and upright for the
-// block's angle, each radial line's axis parallel to the radius through
-// it, each line's visible text in the wedge), and `centered` to the
-// range of distances all its lines cover. A fixture's `expect.lines` names
-// whether its best text is built to need one line or more; a measurement
-// that says otherwise is inconclusive. A line clipped by CSS is
-// inconclusive.
-// `arc_reading`, per arc label: every glyph center within
-// ARC_RADIUS_TOLERANCE_PX of its circle; at an angle of 270 or more or
-// below 90, every glyph's tops point away from the center and the text
-// runs clockwise; from 90 to below 270, toward the center and
-// counter-clockwise (arcReadsAsRequired; angles within
-// ARC_SIDE_TOLERANCE_DEG below 90 and 270 count as 90 and 270).
-// `radial_reading`, per radial label: each text carrier's axis within 1 degree
-// of the line to the dial's center, reading center to rim below 180 and
-// rim to center from 180 (bottom to top at exactly 180).
-// `shown_text`: a shown label's orientation is the choice (when not open);
-// its shown count lies between its orientation's sure and any best counts;
-// the shown string is the whole title or a prefix of at least 3 graphemes
-// plus "…"; a radial label's text fits at all, and an arc label's visible
-// text lies in the area and the ring (shrunk by the margins) and spans at
-// most ARC_MAX_DEG; a wedge whose best text surely fits in either
-// orientation shows a label; a shown label paints something.
-// `no_label`: no label when the title is empty or neither orientation's
-// best text fits at all; hovering over and pressing such a wedge where no
-// "+N" mark or in-wedge icon covers it shows the full summary (pressing a
-// blank title shows nothing to look for and is skipped).
-// `centered`: a radial label's visible text midpoint along its axis (its
-// start read from its first painted glyph, plus half its laid-out width),
-// and an arc label's circle, within CENTER_TOLERANCE_PX of the ring's
-// middle radius.
-// A fixture's `expect.labels` names the regime it is built for per
-// summary ("whole", "truncated" or "hidden", in the chosen orientation)
-// and its `expect.orientations` the orientation ("arc" or "radial"); a
-// measured choice or regime that differs is inconclusive. A path that only
-// carries text (inside <defs>, or a textPath's href target) is no part of
-// a wedge's painted geometry.
+// The names in the wedges (LABEL_CHECKS) are reported per fixture under
+// `labels`. `expect.names` is what the offline reader sees of each wedge: its
+// shape as drawn and what cuts into it (tests/sectograph_card_names.py).
+// `names`: tests/sectograph_card_names.mjs (`options.namesSource`) finds
+// nothing wrong with a name, its lines read from where the page has laid them
+// out and every width measured in the label's font. The others, on the fixture
+// with `expect.remounts` (remountNames): nor when that font (LATE_FONT, which
+// the page's server holds back) loads after the card is mounted (`late_font`),
+// when the card is first drawn in a scaled box (`scaled`), or when the browser
+// rounds the boxes of parts of a text to whole px (`whole_px`).
 //
 // The gutter (GUTTER_CHECKS) is the empty ring outside the numerals' band
 // that holds the edge icons (sun, travel, alarm and weather). Its checks
 // are reported per fixture under `gutter`, on every fixture
 // (measureGutter). The words, as read here:
-//   sky band      the band the .rim elements paint (their footprint, as
-//                 for the rim checks): from the least to the
-//                 greatest radius of the footprint's interior pixels,
-//                 each widened by BAND_EDGE_PX. On a card that shows the
-//                 weather it is the day/night stripe and the weather
-//                 band together (stripeBand, from the radii measureWeather
-//                 reads), since the weather band paints over the rim's inner
-//                 part and so hides it from the footprint (gutterBand). A
-//                 card that paints neither (`show_sun: false`, no usable sun
-//                 times) has it where the same card paints it with
-//                 `show_sun: true`, a
-//                 valid `sun.sun` and no `weather_entity` (controlCard,
-//                 controlBand, once per width).
+//   sky band      from GUTTER_PX to RIM_INNER_PX in from the dial's edge: the
+//                 day and night line and the weather band (skyBandOf).
+//   sky render    the dial with every RIM_HIDE painter hidden, so that the
+//                 line and the graphs are left on its surface.
 //   gutter        the dial from the sky band's outer radius to its edge.
 // `edge_icons`, on every sun marker and gutter travel icon shown: its 24-unit
 // icon box is at least 12 px and lies wholly in the gutter (no corner past
@@ -331,18 +155,12 @@
 // radius, BOX_SLACK_PX either way); it paints nothing on the sky band or
 // inward of it, and nothing on an hour numeral, an event wedge, a label,
 // a "+N" mark or a transit wedge; and its colour (the median of its
-// strongly painted pixels in a joint render, as for `rim_contrast`) is at
-// least 3:1 against every pixel of the dial under its painted area, read
-// from the rim render (every other painter hidden).
-// `gutter`: the gutter is at least GUTTER_MIN_PX wide (it holds a
-// 12 px edge icon wholly) and, on a coloured card, paints
-// only the dial's dark colour; all 24 numerals show, and none paints on
-// the sky band, an event wedge, a label, a "+N" mark, a transit wedge or
-// another numeral (numerals rendered in NUMERAL_CLASSES interleaved sets,
-// so neighbours are always in different sets). `ticks`: every tick
-// (by its nearest 3.75-degree step) paints only within the sky band
-// (BAND_SLACK_PX either side); on a coloured card each paints over it at
-// least 3:1 against every colour under its painted area (contrastOnRim).
+// strongly painted pixels in a joint render) is at least 3:1 against every
+// pixel of the sky render under its painted area.
+// `gutter`: all 24 numerals show, and none paints on the sky band, an event
+// wedge, a label, a "+N" mark, a transit wedge or another numeral (numerals
+// rendered in NUMERAL_CLASSES interleaved sets, so neighbours are always in
+// different sets).
 // `upright` (measureUpright), on every sun, alarm and travel icon shown:
 // the icon's painted pixels are compared with its @mdi/js path drawn into
 // its box with its top toward the dial's edge and toward its center
@@ -350,13 +168,10 @@
 // when the icon's anchor is after 06:00 and before 18:00, else the other.
 // The anchor is the sun time, the alarm's time or the earliest leave time a
 // gutter travel icon stands for (00:00 when that is before the dial day),
-// never the place a sun icon moved the icon to; for an in-wedge icon it is
-// the middle angle of its wedge. A turn is in place: every icon's box stands
-// square on its radius, and on one card all edge icons are one size and one
-// distance from the dial's center (BOX_SLACK_PX each).
-//
-// A travel icon in the gutter sits on no day/night colour, which
-// `cover_and_contrast` does not count as inconclusive.
+// never the place a sun icon moved the icon to. A turn is in place: every
+// icon's box stands square on its radius, and on one card all edge icons are
+// one size and one distance from the dial's center (BOX_SLACK_PX each). An
+// in-wedge icon is level instead, its top up.
 //
 // The alarm icon (ALARM_CHECKS) is reported per fixture under `alarm`, on
 // every fixture whose `expect.alarm`
@@ -365,8 +180,8 @@
 //                 attribute value and drawing its @mdi/js path
 //                 (ALARM_ICON), outermost of nested carriers; its painter
 //                 is its outermost ancestor below .outer-clock that holds
-//                 no other painter (alarmIcons). It is hidden in the rim
-//                 renders with the RIM_HIDE painters (ALARM_PAINTER).
+//                 no other painter (alarmIcons). It is hidden in the sky
+//                 render with the RIM_HIDE painters (ALARM_PAINTER).
 // `icon`, when the alarm shows: one alarm icon, in the dial, whose
 // 24-unit box is at least 12 px and lies wholly in the gutter (as for
 // `edge_icons`), painting nothing on the sky band or inward of
@@ -389,68 +204,11 @@
 // `one_obstacle` name the regime it is built for; boxes that say otherwise
 // make the verdict inconclusive.
 //
-// The red hour hand stops at the sky band: reported per fixture under `hand`
-// (HAND_CHECKS), on every fixture (measureHand). `stops_at_gutter`: the .hand
-// paints no pixel further from the center than the gutter's inner edge (the
-// sky band's outer radius, as measureGutter reads it), BAND_SLACK_PX to spare,
-// so it never paints over an edge icon in the gutter.
-//
-// The weather stripes (WEATHER_CHECKS) are reported per fixture under
-// `weather`, on every
-// fixture whose `expect.weather` says what its sky band must show
-// (measureWeather). The fake `hass` gains `connection.subscribeMessage`
-// (fakeConnection): a `weather/subscribe_forecast` subscribe for the
-// fixture's weather entity, `forecast_type: hourly`, made while the entity
-// has a state, resolves to an unsubscribe function and is then sent the
-// fixture's forecast once; anything else rejects. The words, as read here:
-//   sky render    the dial with every RIM_HIDE painter hidden: what is left
-//                 is the gutter, the sky band and the dial's dark face.
-//   control       the same card with no `weather_entity`, mounted beside
-//                 it (controlNoWeather), whose sky render shows the
-//                 day/night stripe alone.
-//   column        the sky render's pixels along the line from the dial's
-//                 edge inward at one angle (the median of a few rays
-//                 around it), one sample per pixel of radius.
-//   stripes       a column split into runs of one colour (stripeRuns):
-//                 the first after the dark gutter is the day/night
-//                 stripe, and the WEATHER_BAND_PX inward of it are the
-//                 weather band's two halves, temperature and precipitation.
-//                 The day/night stripe is read at the middle of each hour,
-//                 as the median over the hours (weatherStripes; a card with
-//                 a dark day/night stripe takes that of the last card of its
-//                 width that showed it).
-//   fill          the part of a half an hour colours, from the middle of
-//                 the band outward (temperature) or inward (precipitation).
-//                 Its width is its share of the half's pixels (fillWidth).
-//   hour colour   per fill at least FILL_COLOR_MIN_PX wide, the median
-//                 colour of its interior radii over each RIM_BIN_DEG bin
-//                 of an hour's arc, 5 minutes inside its edges; the hour's
-//                 colour when every bin agrees.
-// On `mode: "stripes"`, with `expect.weather.hours` the dial day's 24
-// wall-clock hours and each fill's value (null: none) and width there:
-// `stripes`: the day/night stripe is at least STRIPE_MIN_PX wide and no
-// nearer the dial's edge than GUTTER_MIN_PX, and its colour at every bin is
-// the control's there (it keeps its colours, or its dark when the card
-// shows no sun); every fill is as wide as it should be
-// (FILL_WIDTH_TOLERANCE_PX) and shows one colour. At every hour the px
-// beside the day/night stripe is dark at its middle, DARK_LINE_PX in from the
-// dial's edge (the lower quartile over the hour's pixels there, within
-// DARK_LINE_CHANNEL), and so is the band's inner edge past the rain fill,
-// where the rim's own edge lies beneath (RIM_INNER_EDGE_PX).
-// `temperature`, hours with one (°C): a colder hour's HSL hue at
-// least that of a warmer hour (HUE_SLACK); -10 °C and below at 240, 30 °C
-// and above at 0 (HUE_TOLERANCE).
-// `precipitation`, hours with a chance: a higher chance at least the contrast
-// against the gutter of a lower one (CONTRAST_SLACK); 0 % the gutter's
-// dark colour; 100 % at least 2:1 against it.
-// `no_value`: an hour whose value for a fill is null shows the dark
-// colour over that half. On `mode: "none"`: the sky render matches the
-// control's but for COVER_TOLERANCE_PX pixels.
-// `ticks`: every tick (by its nearest 3.75-degree step) paints only
-// within the sky band, the day/night stripe and the weather band together
-// (BAND_SLACK_PX either side), and over it at least 3:1 against every colour under its painted area
-// (contrastOnRim over that band).
-// `numerals`: no numeral paints on that sky band.
+// The weather: the fake `hass` gains `connection.subscribeMessage`
+// (fakeConnection): a `weather/subscribe_forecast` subscribe for the fixture's
+// weather entity, `forecast_type: hourly`, made while the entity has a state,
+// resolves to an unsubscribe function and is then sent the fixture's forecast
+// once; anything else rejects.
 //
 // The weather marks (MARK_CHECKS) are reported per fixture under `marks`,
 // on every fixture
@@ -463,7 +221,7 @@
 //                  .event, .sun-marker or .travel-icon, holding its
 //                  icon (its first drawn <path>, an @mdi/js path,
 //                  WEATHER_ICONS) and its temperature as text; hidden in
-//                  the rim renders with the RIM_HIDE painters.
+//                  the sky render with the RIM_HIDE painters.
 // As read here, a mark's icon box is the path's 24-unit grid on
 // screen; its temperature's box the smallest box, along the radial at the
 // icon's angle, holding the text's painted pixels; each one's angle that
@@ -479,7 +237,7 @@
 // numeral, an event wedge, a label, a "+N" mark or a transit wedge; its
 // icon is at least 3:1 and its temperature at least 4.5:1 against the
 // dial under it (the median of each one's strongly painted pixels in a
-// joint render, against every pixel of the rim render under it).
+// joint render, against every pixel of the sky render under it).
 // `left_out`: every mark's box (a mark the card leaves out has its box
 // from the same card with no sun, alarm or travel icon, controlMarks,
 // since marks never move) is judged against the sun, alarm and travel
@@ -500,13 +258,12 @@
 // missing), and pressing it leaves that read-out visible in one text.
 
 export const RING_CHECKS = ["midnight_arrows", "overlaps", "overflow_marks", "ring_band", "wedges", "sun_markers"];
-export const SUN_RIM_CHECKS = ["sun_icons", "twilight_rim", "plain_rim", "rim_contrast"];
-export const TRAVEL_CHECKS = ["cover_and_contrast", "icons", "in_wedge", "merges_and_moves", "details", "excluded"];
-export const LABEL_CHECKS = ["arc_reading", "radial_reading", "shown_text", "lines", "no_label", "centered"];
-export const GUTTER_CHECKS = ["edge_icons", "gutter", "ticks", "upright"];
+export const SUN_RIM_CHECKS = ["sun_icons"];
+export const LOOK_CHECKS = ["ink", "center", "numerals"];
+export const TRAVEL_CHECKS = ["cover", "icons", "in_wedge", "merges_and_moves", "details", "excluded"];
+export const LABEL_CHECKS = ["names", "late_font", "scaled", "whole_px"];
+export const GUTTER_CHECKS = ["edge_icons", "gutter", "upright"];
 export const ALARM_CHECKS = ["icon", "no_icon", "moves"];
-export const HAND_CHECKS = ["stops_at_gutter"];
-export const WEATHER_CHECKS = ["ticks", "stripes", "temperature", "precipitation", "no_value", "numerals"];
 export const MARK_CHECKS = ["marks", "left_out", "read_out"];
 export const TIME_ZONE = "Europe/Berlin";
 export const DEFAULT_LIT_URL = "/lit-core-3.3.3.min.js";
@@ -522,27 +279,24 @@ const ANGLE_STEP_DEG = 0.5;
 const HOVER_SAMPLES = 12;
 const STACKING_SHARE = 0.9;
 const STRONG_SHARE = 0.9;
-const TRANSIT_RGB = [214, 143, 58];
-const TRANSIT_OPACITY = { upcoming: 0.7, past: 0.35 };
 const MOUNT_TIMEOUT_MS = 4000;
 
 const SUN_ICON_MIN_PX = 12;
 const MDI_GRID_UNITS = 24;
 const SUN_TIME_TOLERANCE_MIN = 5;
-const RIM_ANGLE_TOLERANCE_DEG = 1.25;
-const RIM_BIN_DEG = 0.5;
-const RIM_SAME_CHANNEL = 4;
-const RIM_DIFF_CHANNEL = 3;
-const RIM_PROGRESS_SLACK = 0.03;
-const DAY_NIGHT_CONTRAST = 1.5;
-const RIM_ICON_CONTRAST = 3;
-const TICK_STEP_DEG = 3.75;
-const DIAL_DARK = [37, 37, 38];
+// The look, in px in from the dial's edge or out from its center.
+const SHARP = 4;
+const SAME_CHANNEL = 6;
+const CENTER_RING_INNER_PX = 42;
+const GUTTER_PX = 20;
+const RIM_INNER_PX = 38;
+const CIRCLE_TOLERANCE_PX = 1;
+const WHITE_LUMINANCE = 0.5;
 const GUTTER_TRAVEL_ICON_PX = 14;
-const WEDGE_ICON_PX = 12;
+const WEDGE_ICON_PX = 10;
 // The middle of an in-wedge icon's box lies this far inside the dial's edge:
-// 64 px to the ring band, 1 px, and half the box.
-const WEDGE_ICON_INSET_PX = 71;
+// 64 px to the ring band, and 10 px.
+const WEDGE_ICON_INSET_PX = 74;
 const WEDGE_ICON_CONTRAST = 3;
 // Chrome's hit test of a turned box reaches a good pixel past its sides.
 const BESIDE_ICON_PX = 3;
@@ -550,42 +304,10 @@ const ON_TOP_CHANNEL = 12;
 const TRAVEL_ANGLE_TOLERANCE_DEG = 1.25;
 const MOVE_GAP_MAX_PX = 1;
 const BOX_SLACK_PX = 0.25;
-// Labels (see the header).
-const AXIS_TOLERANCE_DEG = 1;
-const CENTER_TOLERANCE_PX = 2;
-const LABEL_LINE_PX = 15;
-const FIT_MARGIN_PX = 0.25;
-const FIT_THICK_MARGIN_PX = 0.02;
-const FIT_SAMPLE_PX = 0.5;
-const FIT_STEP_DEG = 0.01;
-const SIDE_TOLERANCE_DEG = 0.01;
-const ELLIPSIS = "…";
-// Arc labels and the choice of orientation.
-const ARC_RADIUS_TOLERANCE_PX = 1;
-const ARC_SIDE_TOLERANCE_DEG = 0.01;
-const ARC_MAX_DEG = 180;
-const RADIAL_SHARE = Math.cos(Math.PI / 4);
-const LABEL_MIN_PREFIX = 3;
-// Labels of more than one line (see the header, "multi-line fit"): margins,
-// the angle step, the most lines tried, how far two lines may share before
-// they overlap, and the cell of the memoized area lookup.
-const MULTI_MARGIN_PX = 0.25;
-const MULTI_THICK_MARGIN_PX = 0.25;
-const MULTI_STEP_DEG = 0.25;
-// Arc lines are also tried this much further apart at a time (the card's
-// ARC_SPREAD_STEP_PX), and the lines between the outermost and innermost
-// half as far at a time (its ARC_LATTICE_PX).
-const MULTI_SPREAD_STEP_PX = 1;
-const MULTI_MAX_LINES = 6;
-const LINE_OVERLAP_TOLERANCE_PX = 0.5;
-const AREA_CELL_PX = 0.25;
-// The gutter.
-const GUTTER_MIN_PX = 12;
+// The font that `late_font` mounts a card in, before it has loaded.
+const LATE_FONT = "'Fixture Late', monospace";
 const GUTTER_ICON_MIN_PX = 12;
 const GUTTER_ICON_CONTRAST = 3;
-const GUTTER_TICK_CONTRAST = 3;
-const BAND_EDGE_PX = 1.5;
-const BAND_SLACK_PX = 1;
 // How much closer (share of the icon's painted area) an icon must be to one
 // drawing than to the other for its top to be read, and how far it may be
 // from the closer one (see measureUpright).
@@ -595,38 +317,6 @@ const ALARM_ICON_MIN_PX = 12;
 const ALARM_CONTRAST = 3;
 const ALARM_ANGLE_TOLERANCE_DEG = 1.25;
 const OBSTACLE_GAP_PX = 2;
-const STRIPE_MIN_PX = 5;
-// The column reading resolves a stripe's width to about half a pixel (an
-// exact 5 px stripe reads 4.6 to 5.0 px, a 4 px one under 4.3).
-const STRIPE_WIDTH_SLACK_PX = 0.5;
-const STRIPE_RUN_CHANNEL = 6;
-const STRIPE_CALIBRATION_HOURS = 3;
-const WEATHER_BAND_PX = 12;
-// Px in from the dial's edge: the middle of the band's outermost px, where the
-// two fills meet, and where the rim's inner edge would show.
-const DARK_LINE_PX = 26.5;
-const GRAPHS_MIDDLE_PX = 32;
-const RIM_INNER_EDGE_PX = [36.5, 39.8];
-// How far off dark the outermost px may be at its middle. The day stripe's soft
-// edge gives up to 18. With no dark px beside a warm hour it is 124 or more. A
-// fill that just reaches the middle can give as little as 20; the check of the
-// fills' widths catches that one.
-const DARK_LINE_CHANNEL = 22;
-// A fill thinner than this has no pixel clear of both its edges.
-const FILL_COLOR_MIN_PX = 3;
-const FILL_WIDTH_TOLERANCE_PX = 0.5;
-const STRIPE_PROBE_PX = 72;
-const STRIPE_RAY_DEG = [-0.3, -0.15, 0, 0.15, 0.3];
-const WEATHER_EDGE_DEG = 1.25;
-const COLD_C = -10;
-const HOT_C = 30;
-const COLD_HUE = 240;
-const HUE_TOLERANCE = 2;
-const HUE_SLACK = 1;
-const MIN_SATURATION = 0.05;
-const CONTRAST_SLACK = 0.02;
-const FULL_CHANCE_CONTRAST = 2;
-const WEATHER_TICK_CONTRAST = 3;
 // The weather marks: one element of this class per mark, holding its icon
 // and its temperature.
 const MARK_PAINTER = ".weather-mark";
@@ -663,7 +353,7 @@ const ALARM_PAINTER = "alarm-icon";
 const NUMERAL_CLASSES = 3;
 const HOUR_NUMERALS = 24;
 const RIM_HIDE = [
-  ".marking",
+  ".hour",
   ".hand",
   ".wrapper",
   ".event",
@@ -735,12 +425,12 @@ const ISOLATION_CSS = `
 .fr-host [data-fr-show] { visibility: visible !important; }
 .fr-host [data-fr-tree], .fr-host [data-fr-tree] * { visibility: visible !important; }
 .fr-host [data-fr-hide], .fr-host [data-fr-hide] * { visibility: hidden !important; }
-.fr-host [data-fr-plain] { filter: none !important; stroke: none !important; }
 `;
 
 export async function run({
   cardSource,
   fixtures,
+  namesSource,
   litUrl = DEFAULT_LIT_URL,
   width = 380,
 } = {}) {
@@ -759,8 +449,8 @@ export async function run({
     environment.rasterizer = `failed: ${describe(e)}`;
     inconclusive.push(`rasterizer: ${describe(e)}`);
   }
-  if (typeof cardSource !== "string" || !Array.isArray(fixtures)) {
-    inconclusive.push("run() needs { cardSource: string, fixtures: [] }");
+  if (typeof cardSource !== "string" || typeof namesSource !== "string" || !Array.isArray(fixtures)) {
+    inconclusive.push("run() needs { cardSource: string, namesSource: string, fixtures: [] }");
   }
   const results = [];
   if (inconclusive.length === 0) {
@@ -771,10 +461,11 @@ export async function run({
     }
   }
   if (inconclusive.length === 0) {
-    const bands = new Map();
-    const stripes = new Map();
+    const url = URL.createObjectURL(new Blob([namesSource], { type: "text/javascript" }));
+    const { judge } = await import(url);
+    URL.revokeObjectURL(url);
     for (const fixture of fixtures) {
-      results.push(await runFixture(environment.tag, fixture, width, bands, stripes));
+      results.push(await runFixture(environment.tag, fixture, width, judge));
     }
   }
   // The travel icon on a mark's temperature only: the fixtures built for it
@@ -799,18 +490,8 @@ export async function run({
         "card's marks are wider or narrower than such a fixture is built for)"
     );
   }
-  // `lines`: a run whose fixtures build a label to need more than one line
-  // must read one such label.
-  const wraps = (fixtures || []).filter(
-    (f) => f.expect && f.expect.lines && Object.values(f.expect.lines).includes("wrapped")
-  );
-  if (results.length && wraps.length && !results.some((r) => r.label_lines_read)) {
-    inconclusive.push(
-      `lines: no label of more than one line was shown, although ${wraps.map((f) => f.id).join(", ")} build${wraps.length === 1 ? "s" : ""} one`
-    );
-  }
   const failed = results.some((r) =>
-    [r.rings, r.sun_rim, r.travel, r.labels, r.gutter, r.alarm, r.hand, r.weather, r.marks].some((set) =>
+    [r.rings, r.sun_rim, r.look, r.travel, r.labels, r.gutter, r.alarm, r.marks].some((set) =>
       Object.values(set).some((c) => c.status === "fail")
     )
   );
@@ -991,11 +672,11 @@ export function fakeConnection(fixture, log = []) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 16));
 
-async function mount(tag, fixture, width) {
+async function mount(tag, fixture, width, style = "") {
   const container = document.createElement("div");
   container.style.cssText =
     `position: fixed; left: 0; top: 0; width: ${width}px; ` +
-    "z-index: 2147483647; background: transparent;";
+    `z-index: 2147483647; background: transparent; ${style}`;
   const el = document.createElement(tag);
   el.setConfig(JSON.parse(JSON.stringify(fixture.config)));
   el.hass = fakeHass(fixture);
@@ -1019,6 +700,7 @@ async function mount(tag, fixture, width) {
     el,
     root: el.shadowRoot,
     dial,
+    container,
     remove: () => container.remove(),
   };
 }
@@ -1027,20 +709,21 @@ async function mount(tag, fixture, width) {
 // Rasterizing
 // ---------------------------------------------------------------------------
 
-async function rasterizeMarkup(markup, size) {
+async function rasterizeMarkup(markup, size, scale = 1) {
+  const side = size * scale;
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" viewBox="0 0 ${size} ${size}">` +
     `<foreignObject x="0" y="0" width="${size}" height="${size}">${markup}` +
     "</foreignObject></svg>";
   const img = new Image();
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   await img.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = side;
+  canvas.height = side;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0, size, size);
-  return ctx.getImageData(0, 0, size, size).data;
+  ctx.drawImage(img, 0, 0, side, side);
+  return ctx.getImageData(0, 0, side, side).data;
 }
 
 async function rasterizerSelfTest() {
@@ -1254,9 +937,23 @@ class Scene {
     }
   }
 
-  // Render with only *marks* visible: Map(element -> "show"|"tree"|"hide"), or
-  // "plain" for one that "tree" shows, drawn without its filter and stroke.
+  // Render with only *marks* visible: Map(element -> "show"|"tree"|"hide").
   async render(marks) {
+    return this.grid.mask(await this.image(marks));
+  }
+
+  // The same, drawn SHARP times as large: a reader of the colors (RGBA) at *deg*
+  // and *r* px from the center, of the pixel there and of the eight around it.
+  async sharp(marks) {
+    const data = await this.image(marks, SHARP);
+    const side = this.size * SHARP;
+    return (deg, r) => {
+      const [x, y] = polarPoint([side / 2, side / 2], SHARP * r, deg).map(Math.floor);
+      return [0, -1, 1].flatMap((dy) => [0, -1, 1].map((dx) => rgbaAt(data, (y + dy) * side + x + dx)));
+    };
+  }
+
+  async image(marks, scale = 1) {
     const clone = this.mounted.dial.cloneNode(true);
     const byId = new Map();
     for (const el of [clone, ...clone.querySelectorAll("[data-fr-id]")]) {
@@ -1280,8 +977,7 @@ class Scene {
     style.textContent = this.css;
     host.append(style, clone);
     const markup = new XMLSerializer().serializeToString(host);
-    const data = await rasterizeMarkup(markup, this.size);
-    return this.grid.mask(data);
+    return rasterizeMarkup(markup, this.size, scale);
   }
 
   async renderOne(el, how = "show") {
@@ -1419,7 +1115,6 @@ function inventory(root) {
     numerals: all(".hour"),
     center: all(".wrapper"),
     sun: all(".sun-marker"),
-    markings: all(".marking"),
     travel: all(".travel-icon"),
   };
 }
@@ -1475,6 +1170,21 @@ function inSpan(angle, [a0, a1], tol) {
   return false;
 }
 
+// The *painted* transit wedges in the order of the *spans* they stand for (the
+// card may draw them in another): each span takes the wedge that is left whose
+// painted angles differ from it by the fewest degrees.
+function byWindow(grid, painted, spans) {
+  const angles = painted.map(({ mask }) => new Set([...grid.angle].filter((_, i) => mask.flags[i]).map(Math.floor)));
+  const left = new Set(painted.keys());
+  const order = spans.slice(0, painted.length).map(([a0, a1]) => {
+    const off = (k) => [...Array(360).keys()].filter((d) => angles[k].has(d) !== (d + 0.5 > a0 && d + 0.5 < a1)).length;
+    const best = [...left].sort((a, b) => off(a) - off(b))[0];
+    left.delete(best);
+    return best;
+  });
+  return [...order, ...left].map((k) => painted[k]);
+}
+
 // The mean dial angle of a mask's painted pixels.
 function meanAngle(grid, mask) {
   let sx = 0;
@@ -1522,15 +1232,14 @@ class Verdicts {
   }
 }
 
-async function runFixture(tag, fixture, defaultWidth, bands = new Map(), stripes = new Map()) {
+async function runFixture(tag, fixture, defaultWidth, judge) {
   const v = new Verdicts();
   const s = new Verdicts(SUN_RIM_CHECKS);
   const t = new Verdicts(TRAVEL_CHECKS);
   const l = new Verdicts(LABEL_CHECKS);
   const g = new Verdicts(GUTTER_CHECKS);
   const a = new Verdicts(ALARM_CHECKS);
-  const h = new Verdicts(HAND_CHECKS);
-  const wv = new Verdicts(WEATHER_CHECKS);
+  const k = new Verdicts(LOOK_CHECKS);
   const mv = new Verdicts(MARK_CHECKS);
   let temperatureOnly = false;
   let movedOnto = false;
@@ -1545,21 +1254,15 @@ async function runFixture(tag, fixture, defaultWidth, bands = new Map(), stripes
     width,
     rings: v.checks,
     sun_rim: s.checks,
+    look: k.checks,
     travel: t.checks,
     labels: l.checks,
     gutter: g.checks,
     alarm: a.checks,
-    hand: h.checks,
-    weather: wv.checks,
     marks: mv.checks,
     marks_temperature_only: temperatureOnly,
     marks_moved_onto: movedOnto,
-    label_outcomes: outcomes,
-    get label_lines_read() {
-      return outcomes.some((o) => Array.isArray(o.lines) && o.lines.length >= 2);
-    },
   });
-  const outcomes = [];
   try {
     mounted = await mount(tag, fixture, width);
     if (!mounted.dial) {
@@ -1569,41 +1272,33 @@ async function runFixture(tag, fixture, defaultWidth, bands = new Map(), stripes
       l.failAll("inconclusive: no dial rendered");
       g.failAll("inconclusive: no dial rendered");
       a.failAll("inconclusive: no dial rendered");
-      h.failAll("inconclusive: no dial rendered");
-      if (fixture.expect.weather) wv.failAll("inconclusive: no dial rendered");
+      k.failAll("inconclusive: no dial rendered");
       if (fixture.expect.marks) mv.failAll("inconclusive: no dial rendered");
       return result();
     }
     const size = Math.round(mounted.dial.getBoundingClientRect().width);
     scene = new Scene(mounted, size);
     const measured = await measure(scene, fixture, v);
-    await measureSunRim(scene, fixture, s, measured);
-    await measureAlarm(scene, fixture, a, measured, () =>
-      controlBand(tag, fixture, width, bands)
-    );
+    measured.sky = await rimRenderShowing(scene);
+    await measureSunIcons(scene, fixture, s, measured);
+    await measureLook(scene, fixture, k, measured);
+    await measureAlarm(scene, fixture, a, measured);
     await measureTravel(scene, fixture, t, measured, a);
-    await weatherStripes(scene, fixture, measured, stripes, width);
-    await measureGutter(scene, fixture, g, measured, () =>
-      controlBand(tag, fixture, width, bands)
-    );
-    await measureHand(scene, h, measured);
-    await measureWeather(scene, fixture, wv, measured, () =>
-      controlNoWeather(tag, fixture, width), stripes, width
-    );
+    await measureGutter(scene, fixture, g, measured);
     await measureMarks(scene, fixture, mv, measured, () =>
       controlMarks(tag, fixture, width)
     );
     measureUpright(scene, fixture, g, measured);
     temperatureOnly = Boolean(measured.marksTemperatureOnly);
     movedOnto = Boolean(measured.marksMovedOnto);
-    await measureLabels(scene, fixture, l, measured, outcomes);
+    measureNames(mounted, fixture, l, "names", judge);
     scene.cleanup();
     scene = null;
     mounted.remove();
     mounted = null;
     await pressChecks(tag, fixture, width, v, s);
     await pressTravel(tag, fixture, width, t, measured.travelPress || []);
-    await pressLabels(tag, fixture, width, l, measured.hiddenLabels || []);
+    if (fixture.expect.remounts) await remountNames(tag, fixture, width, l, judge);
     await pressAlarm(tag, fixture, width, a, measured.alarmPress || []);
     await pressMarks(tag, fixture, width, mv, measured.marksPress || []);
   } catch (e) {
@@ -1613,8 +1308,7 @@ async function runFixture(tag, fixture, defaultWidth, bands = new Map(), stripes
     l.failAll(`inconclusive: ${describe(e)}`);
     g.failAll(`inconclusive: ${describe(e)}`);
     a.failAll(`inconclusive: ${describe(e)}`);
-    h.failAll(`inconclusive: ${describe(e)}`);
-    if (fixture.expect.weather) wv.failAll(`inconclusive: ${describe(e)}`);
+    k.failAll(`inconclusive: ${describe(e)}`);
     if (fixture.expect.marks) mv.failAll(`inconclusive: ${describe(e)}`);
   } finally {
     if (scene) scene.cleanup();
@@ -1684,10 +1378,12 @@ async function measure(scene, fixture, v) {
   const badges = inv.badges.length
     ? await scene.render(new Map(inv.badges.map((e) => [e, "tree"])))
     : union([], length);
-  const transit = [];
+  const windows = fixture.expect.transit || [];
+  const painted = [];
   for (const el of inv.transit) {
-    transit.push({ el, mask: await scene.renderOne(el, "tree") });
+    painted.push({ el, mask: await scene.renderOne(el, "tree") });
   }
+  const transit = byWindow(scene.grid, painted, windows.map((w) => span({ start: w.leave, end: w.start }, dayStart, dayEnd)));
 
   // No two event wedges share painted area. For overlapping events that is
   // `overlaps`; for any other pair (ring-mates side by side, zero-duration
@@ -1751,7 +1447,7 @@ async function measure(scene, fixture, v) {
   }
 
   // Rings and transit wedges lie between the center display and the numerals,
-  // both uncovered; transit keeps colour and opacity.
+  // both uncovered.
   if (!fixedOk) {
     v.check("ring_band", false, "inconclusive: numerals or center display paint nothing");
   }
@@ -1766,23 +1462,6 @@ async function measure(scene, fixture, v) {
     const c = shared(mask, center);
     v.check("ring_band", n <= COVER_TOLERANCE_PX, `${name} covers the numerals (${n} px)`);
     v.check("ring_band", c <= COVER_TOLERANCE_PX, `${name} covers the center display (${c} px)`);
-  }
-  // Colour and opacity as painted: the median of the isolated transit
-  // wedge's interior pixels (alpha is the effective opacity).
-  const windows = fixture.expect.transit || [];
-  for (const [k, t] of transit.entries()) {
-    const interior = [];
-    for (let i = 0; i < length; i++) {
-      if (scene.grid.interior(t.mask, i)) interior.push(scene.grid.pixels[i] * 4);
-    }
-    const pastWindow = windows[k] && new Date(windows[k].start) < new Date(fixture.frames[0]);
-    const want = pastWindow ? TRANSIT_OPACITY.past : TRANSIT_OPACITY.upcoming;
-    const got = [0, 1, 2, 3].map((c) => median(interior.map((p) => t.mask.data[p + c])));
-    const ok =
-      interior.length > 0 &&
-      Math.abs(got[3] / 255 - want) <= 0.03 &&
-      TRANSIT_RGB.every((c, n) => Math.abs(got[n] - c) <= 8);
-    v.check("ring_band", ok, `transit ${k} paints rgba(${got.join(", ")}), want ${TRANSIT_RGB} at ${want}`);
   }
 
   // Continuation markers within their ring, covering no numeral and no other
@@ -1933,7 +1612,7 @@ async function measure(scene, fixture, v) {
 }
 
 // ---------------------------------------------------------------------------
-// The sun icons and the day/night rim
+// The sun icons, and renders of the sky
 // ---------------------------------------------------------------------------
 
 function pathTokens(d) {
@@ -2025,263 +1704,30 @@ function contrastOf(a, b) {
 
 function hex(rgb) {
   return rgb
-    ? "#" + rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")
+    ? "#" + rgb.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")
     : "none";
-}
-
-// Whether the rim changes pixel (x, y) of the image (any pixel, not only
-// the polar grid's).
-function rimChanges(renders, size, x, y) {
-  if (x < 0 || y < 0 || x >= size || y >= size) return false;
-  const p = y * size + x;
-  const a = rgbaAt(renders.withRim.data, p);
-  const b = rgbaAt(renders.withoutRim.data, p);
-  return Math.max(gap(a, b), Math.abs(a[3] - b[3])) > RIM_DIFF_CHANNEL;
-}
-
-// Grid entry *i* lies inside the rim's footprint with all eight neighbour
-// pixels in it too: never an anti-aliased edge.
-function rimInterior(grid, renders, i) {
-  const p = grid.pixels[i];
-  const x = p % grid.size;
-  const y = Math.floor(p / grid.size);
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      if (!rimChanges(renders, grid.size, x + dx, y + dy)) return false;
-    }
-  }
-  return true;
 }
 
 // The RIM_HIDE painters of the dial, but those of *keep*: each selector's
 // elements, and for ALARM_PAINTER the alarm icons' painters.
-function rimHidden(scene, keep = null) {
+function rimHidden(scene, keep = []) {
   const root = scene.mounted.root;
-  return RIM_HIDE.filter((sel) => sel !== keep).flatMap((sel) =>
+  return RIM_HIDE.filter((sel) => !keep.includes(sel)).flatMap((sel) =>
     sel === ALARM_PAINTER
       ? alarmIcons(root, scene.mounted.dial).inDial.map((i) => i.el)
       : [...root.querySelectorAll(sel)]
   );
 }
 
-// The dial with every painter but the rim and the RIM_HIDE painters
-// matching *selector* hidden: those painters and the rim, each where the
-// card paints it.
+// The dial with every RIM_HIDE painter but those matching *selector* hidden,
+// each where the card paints it. With none shown it is the *sky render*.
 async function rimRenderShowing(scene, selector) {
-  const hide = rimHidden(scene, selector).map((e) => [e, "hide"]);
-  return scene.render(new Map([[scene.mounted.dial, "tree"], ...hide]));
+  const hidden = rimHidden(scene, [selector]).map((e) => [e, "hide"]);
+  return scene.render(new Map([[scene.mounted.dial, "tree"], ...hidden]));
 }
 
-// The dial with every painter but the rim hidden, with and without the
-// .rim elements; the rim's footprint is where the two differ.
-async function rimRenders(scene) {
-  const root = scene.mounted.root;
-  const dial = scene.mounted.dial;
-  const hide = rimHidden(scene).map((e) => [e, "hide"]);
-  const withRim = await scene.render(new Map([[dial, "tree"], ...hide]));
-  const rims = [...root.querySelectorAll(".rim")];
-  const withoutRim = await scene.render(
-    new Map([[dial, "tree"], ...hide, ...rims.map((e) => [e, "hide"])])
-  );
-  const renders = { withRim, withoutRim, edge: scene.size / 2 - 1.5 };
-  return { ...renders, footprint: rimFootprint(scene.grid, renders) };
-}
-
-// The rim's footprint on *grid*: the entries, out to `renders.edge`, whose
-// pixel `renders.withRim` and `renders.withoutRim` paint differently.
-export function rimFootprint(grid, renders) {
-  const flags = new Uint8Array(grid.pixels.length);
-  let count = 0;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (grid.radius[i] > renders.edge) continue;
-    const p = grid.pixels[i];
-    if (rimChanges(renders, grid.size, p % grid.size, Math.floor(p / grid.size))) {
-      flags[i] = 1;
-      count += 1;
-    }
-  }
-  return { flags, count, data: null };
-}
-
-// The rim's colour per RIM_BIN_DEG: the median of the footprint's interior
-// pixels in the bin, else the dial's own colour.
-function rimProfile(scene, renders) {
-  const grid = scene.grid;
-  const bins = Array.from({ length: Math.round(360 / RIM_BIN_DEG) }, () => []);
-  const plain = [];
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (grid.radius[i] > renders.edge) continue;
-    const p = grid.pixels[i];
-    if (!renders.footprint.flags[i]) {
-      if (grid.radius[i] > scene.size / 4) plain.push(rgbaAt(renders.withoutRim.data, p));
-      continue;
-    }
-    if (!rimInterior(grid, renders, i)) continue;
-    const k = Math.floor(grid.angle[i] / RIM_BIN_DEG) % bins.length;
-    bins[k].push(rgbaAt(renders.withRim.data, p));
-  }
-  const dial = medianRgb(plain) || DIAL_DARK;
-  return bins.map((px, k) => ({
-    angle: (k + 0.5) * RIM_BIN_DEG,
-    rgb: px.length ? medianRgb(px) : dial,
-  }));
-}
-
-// Bins strictly inside the arc *a0*..*a1* (a1 may pass 360) by the
-// tolerance, ordered from a0.
-function arcBins(profile, a0, a1) {
-  const tol = RIM_ANGLE_TOLERANCE_DEG + RIM_BIN_DEG / 2;
-  return profile
-    .map((b) => ({ ...b, at: b.angle >= a0 + tol ? b.angle : b.angle + 360 }))
-    .filter((b) => b.at >= a0 + tol && b.at <= a1 - tol)
-    .sort((x, y) => x.at - y.at);
-}
-
-function progressOf(c, night, day) {
-  const d = [0, 1, 2].map((k) => day[k] - night[k]);
-  const norm = d.reduce((acc, x) => acc + x * x, 0);
-  if (!norm) return 0;
-  return [0, 1, 2].reduce((acc, k) => acc + (c[k] - night[k]) * d[k], 0) / norm;
-}
-
-// `twilight_rim` ("gradient") and `plain_rim` ("switch"): the rim's colours
-// by angle.
-function judgeRim(expect, profile, footprint, s) {
-  const A = (iso) => angleOf(new Date(iso));
-  const gradient = expect.mode === "gradient";
-  const crit = gradient ? "twilight_rim" : "plain_rim";
-  const rise = A(expect.rise);
-  const set = A(expect.set);
-  const [n0, n1] = gradient ? [A(expect.dusk), A(expect.dawn) + 360] : [set, rise + 360];
-  s.check(crit, footprint.count > 0, "the rim is not colored: no .rim changes a pixel");
-  const days = arcBins(profile, rise, set);
-  const nights = arcBins(profile, n0, n1);
-  const day = medianRgb(days.map((b) => b.rgb));
-  const night = medianRgb(nights.map((b) => b.rgb));
-  if (!day || !night) {
-    s.check(crit, false, "inconclusive: no day or night bins");
-    return { colored: false };
-  }
-  for (const b of days) {
-    s.check(crit, gap(b.rgb, day) <= RIM_SAME_CHANNEL, `day at ${b.angle} deg is ${hex(b.rgb)}, not the day colour ${hex(day)}`);
-  }
-  for (const b of nights) {
-    s.check(crit, gap(b.rgb, night) <= RIM_SAME_CHANNEL, `night at ${b.angle} deg is ${hex(b.rgb)}, not the night colour ${hex(night)}`);
-  }
-  const ratio = contrastOf(day, night);
-  s.check(crit, ratio >= DAY_NIGHT_CONTRAST, `day ${hex(day)} and night ${hex(night)} contrast ${ratio.toFixed(2)}:1`);
-  if (gradient) {
-    const stretches = [
-      ["dawn twilight", A(expect.dawn), rise, true],
-      ["dusk twilight", set, A(expect.dusk), false],
-    ];
-    for (const [name, a0, a1, rising] of stretches) {
-      const bins = arcBins(profile, a0, a1);
-      s.check(crit, bins.length > 0, `inconclusive: no ${name} bins`);
-      let last = null;
-      for (const b of bins) {
-        const flat = gap(b.rgb, night) <= RIM_SAME_CHANNEL || gap(b.rgb, day) <= RIM_SAME_CHANNEL;
-        s.check(crit, !flat, `${name} at ${b.angle} deg is ${hex(b.rgb)}, the day or night colour`);
-        const t = progressOf(b.rgb, night, day);
-        s.check(crit, t > 0 && t < 1, `${name} at ${b.angle} deg is ${hex(b.rgb)}, not between night and day`);
-        if (last !== null) {
-          const back = rising ? last - t : t - last;
-          s.check(crit, back <= RIM_PROGRESS_SLACK, `${name} turns back at ${b.angle} deg`);
-        }
-        last = t;
-      }
-    }
-  }
-  return { colored: footprint.count > 0 && ratio >= DAY_NIGHT_CONTRAST };
-}
-
-// `plain_rim` ("none"): the dial with every other painter hidden is the
-// dark, uncoloured dial.
-function judgeNone(scene, renders, s) {
-  const grid = scene.grid;
-  let bad = 0;
-  let first = null;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (grid.radius[i] > renders.edge) continue;
-    const px = rgbaAt(renders.withRim.data, grid.pixels[i]);
-    if (gap(px, DIAL_DARK) > RIM_SAME_CHANNEL || px[3] < 250) {
-      bad += 1;
-      if (!first) first = { px, angle: grid.angle[i], radius: grid.radius[i] };
-    }
-  }
-  s.check(
-    "plain_rim",
-    bad <= COVER_TOLERANCE_PX,
-    first
-      ? `the dial is not the dark, uncoloured dial: ${bad} px differ, first ${hex(first.px)} at ${first.angle.toFixed(1)} deg, r ${first.radius.toFixed(1)}`
-      : "dial ok"
-  );
-}
-
-// The strongly painted pixels of *mask* (an isolated render of ticks or an
-// icon), split into groups. *joint* is the rim render with those painters
-// shown as well. Where the rim lies under a strong pixel, the joint pixel must
-// be *mask* painted over the rim (not the rim over it) at STACKING_SHARE of
-// them; each group's colour, as the joint render paints it, is checked against
-// every rim colour under its painted area. The verdicts go to the check *crit*
-// of *s* (`rim_contrast`, or the gutter's `ticks`).
-function contrastOnRim(scene, mask, joint, renders, groupOf, what, s, crit = "rim_contrast", minimum = RIM_ICON_CONTRAST) {
-  const grid = scene.grid;
-  let peak = 0;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (mask.flags[i]) peak = Math.max(peak, mask.data[grid.pixels[i] * 4 + 3]);
-  }
-  const groups = new Map();
-  const entry = (k) => {
-    if (!groups.has(k)) groups.set(k, { strong: [], under: [], onRim: 0, onTop: 0 });
-    return groups.get(k);
-  };
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (!mask.flags[i]) continue;
-    const p = grid.pixels[i];
-    const g = entry(groupOf(i));
-    const rim = rgbaAt(renders.withRim.data, p);
-    const onRim = renders.footprint.flags[i];
-    if (onRim) g.under.push(rim);
-    const top = rgbaAt(mask.data, p);
-    if (top[3] < STRONG_SHARE * peak) continue;
-    const seen = rgbaAt(joint.data, p);
-    g.strong.push(seen);
-    if (onRim) {
-      g.onRim += 1;
-      if (gap(seen, over(top, rim)) <= RIM_SAME_CHANNEL) g.onTop += 1;
-    }
-  }
-  let checked = 0;
-  for (const [k, g] of groups) {
-    if (!g.under.length || !g.strong.length) continue;
-    checked += 1;
-    if (g.onRim > 0) {
-      s.check(
-        crit,
-        g.onTop >= STACKING_SHARE * g.onRim,
-        `${what(k)} paints over the rim at ${((g.onTop / g.onRim) * 100).toFixed(0)}% of ${g.onRim} strong px on it`
-      );
-    }
-    const color = medianRgb(g.strong);
-    let worst = null;
-    let low = Infinity;
-    for (const rim of g.under) {
-      const c = contrastOf(color, rim);
-      if (c < low) {
-        low = c;
-        worst = rim;
-      }
-    }
-    s.check(crit, low >= minimum, `${what(k)} ${hex(color)} on rim ${hex(worst)}: ${low.toFixed(2)}:1`);
-  }
-  return checked;
-}
-
-async function measureSunRim(scene, fixture, s, measured) {
-  const { inv, numerals, shown, transit } = measured;
-  const rimExpect = fixture.expect.rim;
-  const colouredRim = rimExpect && rimExpect.mode !== "none";
+async function measureSunIcons(scene, fixture, s, measured) {
+  const { inv } = measured;
   const sun = fixture.expect.sun;
   const icons = [];
   if (sun) {
@@ -2315,60 +1761,60 @@ async function measureSunRim(scene, fixture, s, measured) {
         const tip = top ? tooltipAt(top) : null;
         s.check("sun_icons", namesTime(tip, icon.label, sun[kind]), `hover on the ${kind} icon at ${x},${y} shows ${JSON.stringify(tip)}`);
       }
-      if (colouredRim) {
-        const n = shared(mask, numerals);
-        s.check("rim_contrast", n <= COVER_TOLERANCE_PX, `${kind} icon covers the numerals (${n} px)`);
-        for (const w of shown) {
-          const k = shared(mask, w.mask);
-          s.check("rim_contrast", k <= COVER_TOLERANCE_PX, `${kind} icon covers ${w.summary} (${k} px)`);
-          const l = shared(mask, w.label);
-          s.check("rim_contrast", l <= COVER_TOLERANCE_PX, `${kind} icon covers the label of ${w.summary} (${l} px)`);
-        }
-        for (const [k, t] of transit.entries()) {
-          const n2 = shared(mask, t.mask);
-          s.check("rim_contrast", n2 <= COVER_TOLERANCE_PX, `${kind} icon covers transit ${k} (${n2} px)`);
-        }
-      }
     }
   }
   measured.sunIcons = icons;
-  if (!rimExpect) return;
-  const renders = await rimRenders(scene);
-  measured.rim = { renders, colored: false };
-  if (rimExpect.mode === "none") {
-    judgeNone(scene, renders, s);
-    return;
+}
+
+// ---------------------------------------------------------------------------
+// The look (see the header)
+// ---------------------------------------------------------------------------
+
+async function measureLook(scene, fixture, k, { inv }) {
+  const { dial, root } = scene.mounted;
+  const { grid } = scene;
+  const edge = scene.size / 2;
+
+  // The offline reader's colors.
+  const unread = [...rimHidden(scene, [".hand", ".wrapper", ".event"]), ...root.querySelectorAll(".clock, .label, .label-arc")];
+  const shown = await scene.sharp(new Map([[dial, "tree"], ...unread.map((e) => [e, "hide"])]));
+  const { ink } = fixture.expect;
+  const off = ink.filter(([deg, r, ...rgb]) => shown(deg, r).every((color) => gap(color, rgb) > SAME_CHANNEL));
+  const [deg, r, ...rgb] = off[0] || [];
+  k.check("ink", ink.length > 0 && off.length === 0, `${off.length} of ${ink.length} places differ, first ${off[0] ? `${hex(shown(deg, r)[0])} for ${hex(rgb)} at ${deg} deg, ${r} px` : "none"}`);
+
+  // The time and the day.
+  const texts = [".time", ".day"].map((sel) => [...root.querySelectorAll(sel)].filter(displayed));
+  const extents = [];
+  for (const el of texts.flat()) {
+    const mask = await scene.renderOne(el, "tree");
+    const painted = [...grid.pixels.keys()].filter((i) => mask.flags[i]);
+    const ys = painted.map((i) => Math.floor(grid.pixels[i] / scene.size));
+    extents.push({ far: Math.max(...painted.map((i) => grid.radius[i])), top: Math.min(...ys), bottom: Math.max(...ys) });
   }
-  const profile = rimProfile(scene, renders);
-  const judged = judgeRim(rimExpect, profile, renders.footprint, s);
-  measured.rim.colored = judged.colored;
-  if (!judged.colored) {
-    s.check("rim_contrast", false, "inconclusive: the rim is not colored");
-    return;
-  }
-  const fp = renders.footprint;
-  const n = shared(fp, numerals);
-  s.check("rim_contrast", n <= COVER_TOLERANCE_PX, `the rim covers the numerals (${n} px)`);
-  for (const w of shown) {
-    const k = shared(fp, w.mask);
-    s.check("rim_contrast", k <= COVER_TOLERANCE_PX, `the rim covers ${w.summary} (${k} px)`);
-    const l = shared(fp, w.label);
-    s.check("rim_contrast", l <= COVER_TOLERANCE_PX, `the rim covers the label of ${w.summary} (${l} px)`);
-  }
-  for (const [k, t] of transit.entries()) {
-    const m = shared(fp, t.mask);
-    s.check("rim_contrast", m <= COVER_TOLERANCE_PX, `the rim covers transit ${k} (${m} px)`);
-  }
-  const ticks = await scene.render(new Map(inv.markings.map((e) => [e, "show"])));
-  const withTicks = await rimRenderShowing(scene, ".marking");
-  const steps = Math.round(360 / TICK_STEP_DEG);
-  const tickGroup = (i) => Math.round(scene.grid.angle[i] / TICK_STEP_DEG) % steps;
-  const tickCount = contrastOnRim(scene, ticks, withTicks, renders, tickGroup, (k) => `tick at ${(k * TICK_STEP_DEG).toFixed(2)} deg`, s);
-  s.check("rim_contrast", tickCount > 0, "inconclusive: no tick mark lies on the rim");
-  if (!icons.length) return;
-  const withIcons = await rimRenderShowing(scene, ".sun-marker");
-  for (const { kind, mask } of icons) {
-    contrastOnRim(scene, mask, withIcons, renders, () => kind, () => `the ${kind} icon`, s);
+  const inside = extents.every(({ far }) => far > 0 && far <= CENTER_RING_INNER_PX);
+  const apart = texts.every((els) => els.length === 1) && extents[1].top > extents[0].bottom;
+  k.check("center", inside && apart, `the time and the day are not one below the other inside the ring: ${JSON.stringify(extents)}`);
+
+  // The numerals.
+  const rect = dial.getBoundingClientRect();
+  const placed = inv.numerals.map((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const box = range.getBoundingClientRect();
+    const at = [box.left + box.width / 2 - rect.left - edge, box.top + box.height / 2 - rect.top - edge];
+    let turn = new DOMMatrix();
+    for (let node = el; node && node !== dial; node = node.parentElement) {
+      const { transform } = getComputedStyle(node);
+      if (transform !== "none") turn = new DOMMatrix(transform).multiply(turn);
+    }
+    return { text: shownText(el), angle: pointAngle(at), radius: Math.hypot(...at), upright: turn.a > 0 && Math.abs(turn.b) < 0.01 };
+  });
+  const circle = median(placed.map((p) => p.radius));
+  for (const { text, angle, radius, upright } of placed) {
+    k.check("numerals", upright, `${text} is turned`);
+    k.check("numerals", Math.abs(radius - circle) <= CIRCLE_TOLERANCE_PX, `${text} sits ${radius.toFixed(1)} px from the center, the others ${circle.toFixed(1)}`);
+    k.check("numerals", (angularDistance(angle, Number(text) * 15) * Math.PI * radius) / 180 <= CIRCLE_TOLERANCE_PX, `${text} sits at ${angle.toFixed(1)} deg`);
   }
 }
 
@@ -2545,14 +1991,20 @@ function travelIconPath(icon, name) {
   return null;
 }
 
-// Whether *point*, relative to the dial's center, lies in the box one of
+// The middle of the icon that *trip* must have in its wedge on a dial *size*
+// across, relative to the dial's center.
+function wedgeIconMiddle(size, { wedge }) {
+  return turnBox([[0, WEDGE_ICON_INSET_PX - size / 2]], wedge)[0];
+}
+
+// Whether *point*, relative to the dial's center, lies in the level box one of
 // *fixture*'s in-wedge icons must have on a dial *size* across.
-function inWedgeIcon(size, fixture, point) {
+function inWedgeIcon(size, fixture, [px, py]) {
   const trips = fixture.expect.travel ? fixture.expect.travel.trips : [];
-  return trips.some(({ wedge }) => {
-    if (wedge === null) return false;
-    const [[x, y]] = turnBox([point], -wedge);
-    return Math.max(Math.abs(x), Math.abs(y + size / 2 - WEDGE_ICON_INSET_PX)) <= WEDGE_ICON_PX / 2;
+  return trips.some((trip) => {
+    if (trip.wedge === null) return false;
+    const [x, y] = wedgeIconMiddle(size, trip);
+    return Math.max(Math.abs(px - x), Math.abs(py - y)) <= WEDGE_ICON_PX / 2;
   });
 }
 
@@ -2689,9 +2141,6 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
   if (!icons.length) {
     if (trips.length) {
       t.check("merges_and_moves", false, "inconclusive: no travel icon to lay out");
-      if (measured.rim && measured.rim.colored) {
-        t.check("cover_and_contrast", false, "inconclusive: no travel icon on the rim");
-      }
     }
     return;
   }
@@ -2810,40 +2259,28 @@ async function measureTravel(scene, fixture, t, measured, av = null) {
     }
   }
 
-  // No cover, and 3:1 against every rim colour under it.
-  const rim = measured.rim;
-  if (rim && rim.colored) {
-    for (const i of gutter) {
-      const n = shared(i.mask, numerals);
-      t.check("cover_and_contrast", n <= COVER_TOLERANCE_PX, `${what(i)} covers the numerals (${n} px)`);
-      for (const w of shown) {
-        const k = shared(i.mask, w.mask);
-        t.check("cover_and_contrast", k <= COVER_TOLERANCE_PX, `${what(i)} covers ${w.summary} (${k} px)`);
-        const l = shared(i.mask, w.label);
-        t.check("cover_and_contrast", l <= COVER_TOLERANCE_PX, `${what(i)} covers the label of ${w.summary} (${l} px)`);
-      }
-      for (const [k, tr] of transit.entries()) {
-        const m = shared(i.mask, tr.mask);
-        t.check("cover_and_contrast", m <= COVER_TOLERANCE_PX, `${what(i)} covers transit ${k} (${m} px)`);
-      }
-      for (const s of measured.sunIcons || []) {
-        const m = shared(i.mask, s.mask);
-        t.check("cover_and_contrast", m <= COVER_TOLERANCE_PX, `${what(i)} covers the ${s.kind} icon (${m} px)`);
-      }
-      for (const o of icons) {
-        if (o === i) continue;
-        const m = shared(i.mask, o.mask);
-        t.check("cover_and_contrast", m <= COVER_TOLERANCE_PX, `${what(i)} covers ${what(o)} (${m} px)`);
-      }
+  // No cover.
+  for (const i of gutter) {
+    const n = shared(i.mask, numerals);
+    t.check("cover", n <= COVER_TOLERANCE_PX, `${what(i)} covers the numerals (${n} px)`);
+    for (const w of shown) {
+      const k = shared(i.mask, w.mask);
+      t.check("cover", k <= COVER_TOLERANCE_PX, `${what(i)} covers ${w.summary} (${k} px)`);
+      const l = shared(i.mask, w.label);
+      t.check("cover", l <= COVER_TOLERANCE_PX, `${what(i)} covers the label of ${w.summary} (${l} px)`);
     }
-    // An icon on a rim colour keeps 3:1 against it. These icons sit in the
-    // gutter, on no rim colour at all, so lying on none is not
-    // inconclusive: the gutter's `edge_icons` judges the icon against the
-    // gutter (measureGutter).
-    const joint = await rimRenderShowing(scene, ".travel-icon");
-    for (const i of gutter) {
-      if (!i.mask.count) continue;
-      contrastOnRim(scene, i.mask, joint, rim.renders, () => 0, () => what(i), t);
+    for (const [k, tr] of transit.entries()) {
+      const m = shared(i.mask, tr.mask);
+      t.check("cover", m <= COVER_TOLERANCE_PX, `${what(i)} covers transit ${k} (${m} px)`);
+    }
+    for (const s of measured.sunIcons || []) {
+      const m = shared(i.mask, s.mask);
+      t.check("cover", m <= COVER_TOLERANCE_PX, `${what(i)} covers the ${s.kind} icon (${m} px)`);
+    }
+    for (const o of icons) {
+      if (o === i) continue;
+      const m = shared(i.mask, o.mask);
+      t.check("cover", m <= COVER_TOLERANCE_PX, `${what(i)} covers ${what(o)} (${m} px)`);
     }
   }
 
@@ -2875,7 +2312,7 @@ function iconFailures(text, group, trips) {
 }
 
 // The `in_wedge` checks on one fixture (see the header).
-async function measureInWedge(scene, fixture, t, { shown, transit }, icons) {
+async function measureInWedge(scene, fixture, t, { shown }, icons) {
   const { grid, size } = scene;
   const { dial, root } = scene.mounted;
   const { trips } = fixture.expect.travel;
@@ -2895,22 +2332,13 @@ async function measureInWedge(scene, fixture, t, { shown, transit }, icons) {
       say(false, "inconclusive: none that names it alone draws a travel icon");
       continue;
     }
-    const middle = WEDGE_ICON_INSET_PX - size / 2;
-    const [[x, y]] = turnBox([boxCenter(icon.box)], -trip.wedge);
-    const off = [iconBoxPx(icon.path) - WEDGE_ICON_PX, x, y - middle];
-    say(off.every((d) => Math.abs(d) <= BOX_SLACK_PX), `its box is off in size, along the ring and inward by ${off.map((d) => d.toFixed(2)).join(", ")} px`);
-    const wedge = transit[trips.indexOf(trip)];
-    if (wedge) {
-      const [, outer] = outlineRadii(paintedGeometry(wedge.el), [rect.left + size / 2, rect.top + size / 2]);
-      const inset = outer - Math.hypot(...boxCenter(icon.box)) - iconBoxPx(icon.path) / 2;
-      say(Math.abs(inset - 1) <= BOX_SLACK_PX, `its outer side is ${inset.toFixed(2)} px inside the wedge's outer edge, want 1`);
-    } else {
-      say(false, "inconclusive: no travel wedge to read the outer edge of");
-    }
+    const [mx, my] = wedgeIconMiddle(size, trip);
+    const [x, y] = boxCenter(icon.box);
+    const off = [iconBoxPx(icon.path) - WEDGE_ICON_PX, x - mx, y - my];
+    say(off.every((d) => Math.abs(d) <= BOX_SLACK_PX), `its box is off in size, across and down by ${off.map((d) => d.toFixed(2)).join(", ")} px`);
     const reach = WEDGE_ICON_PX / 2 + BESIDE_ICON_PX;
     for (const [dx, dy] of [[0, -reach], [reach, 0], [0, reach], [-reach, 0]]) {
-      const [[px, py]] = turnBox([[dx, middle + dy]], trip.wedge);
-      const top = root.elementsFromPoint(rect.left + size / 2 + px, rect.top + size / 2 + py)[0];
+      const top = root.elementsFromPoint(rect.left + size / 2 + mx + dx, rect.top + size / 2 + my + dy)[0];
       say(!icon.el.contains(top), `takes the pointer ${BESIDE_ICON_PX} px outside its box, at ${dx},${dy} from its middle`);
     }
     const beside = await scene.render(new Map([[icon.el, "tree"], [icon.path, "hide"]]));
@@ -2924,10 +2352,7 @@ async function measureInWedge(scene, fixture, t, { shown, transit }, icons) {
       if (gap(alone, rgbaAt(full.data, p)) > ON_TOP_CHANNEL) covered += 1;
     }
     say(covered <= COVER_TOLERANCE_PX, `${covered} of its ${icon.mask.count} px are not on top`);
-    const plain = shown.flatMap((w) => [w.el, ...w.markers]).map((el) => [el, "plain"]);
-    const others = transit.filter((w) => w !== wedge).map((w) => [w.el, "hide"]);
-    const colors = await scene.render(new Map([[dial, "tree"], [icon.el, "hide"], ...plain, ...others]));
-    const { color, low, worst } = contrastAgainst(grid, icon.mask, full, colors);
+    const { color, low, worst } = contrastAgainst(grid, icon.mask, full, under, true);
     say(low >= WEDGE_ICON_CONTRAST, `${hex(color)} on ${hex(worst)}: ${low.toFixed(2)}:1`);
   }
 }
@@ -3001,24 +2426,26 @@ function measureUpright(scene, fixture, g, measured) {
       g.check("upright", false, `inconclusive: ${what} has no icon to read`);
       continue;
     }
-    const edge = topScore(scene, mask, path, box, 0);
-    const center = topScore(scene, mask, path, box, Math.PI);
-    const want = anchor > 90 && anchor < 270 ? "center" : "edge";
-    const top = `the top of ${what}, anchored at ${anchor.toFixed(2)} deg (off by ${edge.toFixed(2)} toward the edge, ${center.toFixed(2)} toward the center)`;
+    const [out, into] = inWedge ? ["up", "down"] : ["toward the edge", "toward the center"];
+    const turn = inWedge ? (-anchor * Math.PI) / 180 : 0;
+    const edge = topScore(scene, mask, path, box, turn);
+    const center = topScore(scene, mask, path, box, turn + Math.PI);
+    const want = !inWedge && anchor > 90 && anchor < 270 ? into : out;
+    const top = `the top of ${what}, anchored at ${anchor.toFixed(2)} deg (off by ${edge.toFixed(2)} ${out}, ${center.toFixed(2)} ${into})`;
     const read = Math.min(edge, center) <= TOP_MISMATCH_MAX && Math.abs(edge - center) >= TOP_MARGIN;
     g.check("upright", read, `inconclusive: cannot read ${top}`);
-    g.check("upright", (edge < center ? "edge" : "center") === want, `${top} should point toward the ${want}`);
+    g.check("upright", (edge < center ? out : into) === want, `${top} should point ${want}`);
     const side = iconBoxPx(path);
     const [x, y] = boxCenter(box);
     const [ux, uy] = [0, 1].map((k) => (box[0][k] - box[3][k]) / side);
     const at = { side, radius: Math.hypot(x, y) };
-    // `in_wedge` checks an in-wedge icon's size and distance.
+    // `in_wedge` checks an in-wedge icon's size and place.
     const first = inWedge ? at : (one = one || at);
-    const off = [x * uy - y * ux, at.side - first.side, at.radius - first.radius];
+    const off = [inWedge ? side * ux : x * uy - y * ux, at.side - first.side, at.radius - first.radius];
     g.check(
       "upright",
       off.every((d) => Math.abs(d) <= BOX_SLACK_PX),
-      `the box of ${what} is off its radius, and off the first icon's size and distance from the center, by ${off.map((d) => d.toFixed(2)).join(", ")} px`
+      `the box of ${what} is not square on its radius, or not level in its wedge, and off the first icon's size and distance from the center, by ${off.map((d) => d.toFixed(2)).join(", ")} px`
     );
   }
 }
@@ -3048,166 +2475,20 @@ export function boxRadii(box) {
   return { inner: inside ? 0 : inner, outer };
 }
 
-// The sky band of a rim render (rimRenders): the least and greatest radius
-// of its footprint's interior pixels, each widened by BAND_EDGE_PX; null
-// when the .rim elements paint nothing.
-export function skyBand(scene, renders) {
-  const grid = scene.grid;
-  let inner = Infinity;
-  let outer = -Infinity;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (!renders.footprint.flags[i] || !rimInterior(grid, renders, i)) continue;
-    inner = Math.min(inner, grid.radius[i]);
-    outer = Math.max(outer, grid.radius[i]);
-  }
-  if (!Number.isFinite(inner)) return null;
-  return { inner: inner - BAND_EDGE_PX, outer: outer + BAND_EDGE_PX };
+// The sky band of a dial that reaches *edge* px from its center.
+function skyBandOf(edge) {
+  return { inner: edge - RIM_INNER_PX, outer: edge - GUTTER_PX };
 }
 
-// A valid `sun.sun` for the dial day of *fixture*: dawn, sunrise, sunset
-// and dusk at fixed hours of that day (the card steps any of them that has
-// passed back onto the day).
-function controlSky(fixture) {
-  const day = new Date(fixture.frames[0]);
-  day.setHours(0, 0, 0, 0);
-  const at = (hours) => new Date(day.getTime() + hours * 3600000).toISOString();
-  return {
-    entity_id: "sun.sun",
-    state: "below_horizon",
-    attributes: {
-      next_dawn: at(6.9),
-      next_rising: at(7.5),
-      next_setting: at(17.2),
-      next_dusk: at(17.8),
-      friendly_name: "Sun",
-    },
-  };
-}
-
-// The card controlBand measures for *fixture*: the same card with
-// `show_sun: true`, controlSky and no `weather_entity`, so that no weather
-// stripe paints over the rim and narrows its footprint.
-export function controlCard(fixture) {
-  const config = { ...fixture.config, show_sun: true };
-  delete config.weather_entity;
-  return {
-    ...fixture,
-    config,
-    states: { ...(fixture.states || {}), "sun.sun": controlSky(fixture) },
-  };
-}
-
-// Where a card *width* wide paints its sky band when it is coloured: the
-// rim footprint's band of controlCard, measured once per width (*bands*).
-async function controlBand(tag, fixture, width, bands) {
-  if (bands.has(width)) return bands.get(width);
-  const control = controlCard(fixture);
-  let band = null;
-  const mounted = await mount(tag, control, width);
-  let scene = null;
-  try {
-    if (mounted.dial) {
-      scene = new Scene(mounted, Math.round(mounted.dial.getBoundingClientRect().width));
-      band = skyBand(scene, await rimRenders(scene));
-    }
-  } finally {
-    if (scene) scene.cleanup();
-    mounted.remove();
-  }
-  bands.set(width, band);
-  return band;
-}
-
-// The sky band of a card that shows the weather (*radii* outermost first, as
-// weatherStripes reads them): from the weather band's inner edge to the
-// day/night stripe's outer edge.
-export function stripeBand(radii) {
-  return { inner: radii[2].inner, outer: radii[0].outer };
-}
-
-// The sky band measureGutter judges a card by, and what it is read from: where
-// the card shows the weather stripes (*radii*), the band they span, since they
-// paint over the rim's inner part and so hide it from the rim footprint; else
-// the rim footprint's band (*own*, skyBand); null when the card paints neither
-// (measureGutter then asks controlBand).
-export function gutterBand(own, radii) {
-  if (radii) return { band: stripeBand(radii), from: "stripes" };
-  if (own) return { band: own, from: "rim" };
-  return null;
-}
-
-// The entries of *grid* from *band*'s inner to its outer radius, as a
-// footprint.
-export function bandFootprint(grid, band) {
-  const flags = new Uint8Array(grid.pixels.length);
-  let count = 0;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (grid.radius[i] >= band.inner && grid.radius[i] <= band.outer) {
-      flags[i] = 1;
-      count += 1;
-    }
-  }
-  return { flags, count, data: null };
-}
-
-// The placement on the painted entries (*flags*) of the tick marks: each tick,
-// by its nearest TICK_STEP_DEG step, paints at most COVER_TOLERANCE_PX entries
-// outside *band*, BAND_SLACK_PX either side. *where* names the band's source
-// in the failure text. Returns the number of ticks judged.
-export function judgeTickPlacement(grid, flags, band, g, where = "") {
-  const steps = Math.round(360 / TICK_STEP_DEG);
-  const groups = new Map();
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (!flags[i]) continue;
-    const k = Math.round(grid.angle[i] / TICK_STEP_DEG) % steps;
-    if (!groups.has(k)) groups.set(k, { outside: 0, rmin: Infinity, rmax: -Infinity });
-    const e = groups.get(k);
-    const r = grid.radius[i];
-    e.rmin = Math.min(e.rmin, r);
-    e.rmax = Math.max(e.rmax, r);
-    if (r < band.inner - BAND_SLACK_PX || r > band.outer + BAND_SLACK_PX) e.outside += 1;
-  }
-  g.check("ticks", groups.size > 0, "inconclusive: the tick marks paint nothing");
-  const range = `${band.inner.toFixed(1)}..${band.outer.toFixed(1)} px`;
-  for (const [k, e] of [...groups].sort((a, b) => a[0] - b[0])) {
-    g.check(
-      "ticks",
-      e.outside <= COVER_TOLERANCE_PX,
-      `tick at ${(k * TICK_STEP_DEG).toFixed(2)} deg paints ${e.outside} px outside the sky band${where} (${range}): r ${e.rmin.toFixed(1)}..${e.rmax.toFixed(1)}`
-    );
-  }
-  return groups.size;
-}
-
-// The gutter checks on one fixture. *bandOf* gives the sky band's place on a
-// card that paints none (controlBand); the weather stripes' radii, where the
-// fixture shows them, are `measured.stripes` (weatherStripes, read before).
-async function measureGutter(scene, fixture, g, measured, bandOf) {
+// The gutter checks on one fixture.
+async function measureGutter(scene, fixture, g, measured) {
   const { inv, numerals, shown, transit, marks } = measured;
   const grid = scene.grid;
   const length = grid.pixels.length;
   const edge = scene.size / 2;
-  const rimRead = measured.rim ? measured.rim.renders : await rimRenders(scene);
-  const own = skyBand(scene, rimRead);
-  const colored = own !== null;
-  const chosen = gutterBand(own, measured.stripes ? measured.stripes.radii : null);
-  const band = chosen ? chosen.band : await bandOf();
-  if (!band) {
-    g.failAll("inconclusive: no sky band, not even on the same card with show_sun: true");
-    return;
-  }
-  measured.skyBand = band;
-  const byRim = chosen !== null && chosen.from === "rim";
-  // Over the stripes, the band's pixels stand in for the rim footprint.
-  const renders = byRim || !chosen ? rimRead : { ...rimRead, footprint: bandFootprint(grid, band) };
-  const where = !chosen
-    ? " (where the same card with show_sun: true paints it)"
-    : byRim
-      ? ""
-      : " (the band the weather stripes span)";
+  const band = skyBandOf(edge);
   const range = `${band.inner.toFixed(1)}..${band.outer.toFixed(1)} px`;
-  const onBand = (i) =>
-    byRim ? renders.footprint.flags[i] === 1 : grid.radius[i] >= band.inner && grid.radius[i] <= band.outer;
+  const onBand = (i) => grid.radius[i] >= band.inner && grid.radius[i] <= band.outer;
   const onBandCount = (mask) => {
     let n = 0;
     for (let i = 0; i < length; i++) if (mask.flags[i] && onBand(i)) n++;
@@ -3232,33 +2513,6 @@ async function measureGutter(scene, fixture, g, measured, bandOf) {
     }
   };
 
-  // A gutter outside the sky band, in the dial's dark colour.
-  const gutterPx = edge - band.outer;
-  g.check(
-    "gutter",
-    gutterPx >= GUTTER_MIN_PX,
-    `the sky band${where} spans ${range} from the center, ${gutterPx.toFixed(1)} px short of the dial's edge (${edge}): no ${GUTTER_MIN_PX} px gutter outside it`
-  );
-  if (colored) {
-    let bad = 0;
-    let first = null;
-    for (let i = 0; i < length; i++) {
-      const r = grid.radius[i];
-      if (r <= band.outer + BAND_SLACK_PX || r > renders.edge) continue;
-      const px = rgbaAt(renders.withRim.data, grid.pixels[i]);
-      if (gap(px, DIAL_DARK) > RIM_SAME_CHANNEL) {
-        bad += 1;
-        if (!first) first = { px, angle: grid.angle[i], r };
-      }
-    }
-    g.check(
-      "gutter",
-      bad <= COVER_TOLERANCE_PX,
-      first
-        ? `the gutter is not the dial's dark colour: ${bad} px differ, first ${hex(first.px)} at ${first.angle.toFixed(1)} deg, r ${first.r.toFixed(1)}`
-        : "gutter ok"
-    );
-  }
   // Every numeral fully visible.
   const hours = inv.numerals;
   g.check("gutter", hours.length === HOUR_NUMERALS, `${hours.length} hour numerals shown, want ${HOUR_NUMERALS}`);
@@ -3271,7 +2525,7 @@ async function measureGutter(scene, fixture, g, measured, bandOf) {
     sets.push({ name, mask });
     g.check("gutter", mask.count > 0, `inconclusive: ${name} paint nothing`);
     const b = onBandCount(mask);
-    g.check("gutter", b <= COVER_TOLERANCE_PX, `${name} paint ${b} px on the sky band${where} (${range})`);
+    g.check("gutter", b <= COVER_TOLERANCE_PX, `${name} paint ${b} px on the sky band (${range})`);
     for (const w of shown) {
       const n = shared(mask, w.mask);
       g.check("gutter", n <= COVER_TOLERANCE_PX, `${name} overlap the ring of ${w.summary} (${n} px)`);
@@ -3346,499 +2600,15 @@ async function measureGutter(scene, fixture, g, measured, bandOf) {
       continue;
     }
     const b = onBandCount(icon.mask);
-    g.check("edge_icons", b <= COVER_TOLERANCE_PX, `${icon.what} paints ${b} px on the sky band${where} (${range})`);
+    g.check("edge_icons", b <= COVER_TOLERANCE_PX, `${icon.what} paints ${b} px on the sky band (${range})`);
     let inward = 0;
     for (let i = 0; i < length; i++) if (icon.mask.flags[i] && grid.radius[i] < band.outer) inward++;
     g.check("edge_icons", inward <= COVER_TOLERANCE_PX, `${icon.what} paints ${inward} px inward of the gutter (r < ${band.outer.toFixed(1)})`);
     covers("edge_icons", icon.what, icon.mask);
     // Its colour, as the joint render paints it, against the dial under it.
-    const joint = joints.get(icon.selector);
-    let peak = 0;
-    for (let i = 0; i < length; i++) if (icon.mask.flags[i]) peak = Math.max(peak, icon.mask.data[grid.pixels[i] * 4 + 3]);
-    const strong = [];
-    const under = [];
-    for (let i = 0; i < length; i++) {
-      if (!icon.mask.flags[i]) continue;
-      const p = grid.pixels[i];
-      under.push(rgbaAt(renders.withRim.data, p));
-      if (icon.mask.data[p * 4 + 3] >= STRONG_SHARE * peak) strong.push(rgbaAt(joint.data, p));
-    }
-    const color = medianRgb(strong);
-    let low = Infinity;
-    let worst = null;
-    for (const u of under) {
-      const c = contrastOf(color, u);
-      if (c < low) {
-        low = c;
-        worst = u;
-      }
-    }
+    const { color, low, worst } = contrastAgainst(grid, icon.mask, joints.get(icon.selector), measured.sky);
     g.check("edge_icons", low >= GUTTER_ICON_CONTRAST, `${icon.what} ${hex(color)} on ${hex(worst)}: ${low.toFixed(2)}:1`);
   }
-
-  // Every tick within the sky band, and 3:1 on its colours.
-  const ticks = inv.markings;
-  if (!ticks.length) {
-    g.check("ticks", false, "inconclusive: no tick mark shown");
-    return;
-  }
-  const tickMask = await scene.render(new Map(ticks.map((e) => [e, "show"])));
-  const steps = Math.round(360 / TICK_STEP_DEG);
-  const tickGroup = (i) => Math.round(grid.angle[i] / TICK_STEP_DEG) % steps;
-  judgeTickPlacement(grid, tickMask.flags, band, g, where);
-  if (colored) {
-    const joint = await rimRenderShowing(scene, ".marking");
-    const checked = contrastOnRim(
-      scene,
-      tickMask,
-      joint,
-      renders,
-      tickGroup,
-      (k) => `tick at ${(k * TICK_STEP_DEG).toFixed(2)} deg`,
-      g,
-      "ticks",
-      GUTTER_TICK_CONTRAST
-    );
-    g.check("ticks", checked > 0, "inconclusive: no tick mark lies on the coloured sky band");
-  }
-}
-
-// The hour hand on one fixture (HAND_CHECKS): it paints nothing beyond the
-// gutter's inner edge, the sky band's outer radius as measureGutter read
-// it (`measured.skyBand`).
-async function measureHand(scene, h, measured) {
-  const band = measured.skyBand;
-  if (!band) {
-    h.check("stops_at_gutter", false, "inconclusive: no sky band to measure the hand against");
-    return;
-  }
-  const hands = [...scene.mounted.root.querySelectorAll(".hand")].filter(displayed);
-  if (hands.length !== 1) {
-    h.check("stops_at_gutter", false, `inconclusive: ${hands.length} hour hands shown, want 1`);
-    return;
-  }
-  const mask = await scene.renderOne(hands[0], "tree");
-  if (!mask.count) {
-    h.check("stops_at_gutter", false, "inconclusive: the hour hand paints nothing");
-    return;
-  }
-  const grid = scene.grid;
-  const limit = band.outer + BAND_SLACK_PX;
-  let beyond = 0;
-  let reach = 0;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (!mask.flags[i]) continue;
-    reach = Math.max(reach, grid.radius[i]);
-    if (grid.radius[i] > limit) beyond++;
-  }
-  h.check(
-    "stops_at_gutter",
-    beyond <= COVER_TOLERANCE_PX,
-    `the hour hand reaches r ${reach.toFixed(1)} px, ${beyond} px beyond the gutter's inner edge (r ${band.outer.toFixed(1)} px)`
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The weather stripes
-// ---------------------------------------------------------------------------
-
-// The dial with every RIM_HIDE painter hidden: the gutter, the sky band
-// and the dial's dark face.
-async function skyRender(scene) {
-  const hide = rimHidden(scene).map((e) => [e, "hide"]);
-  return scene.render(new Map([[scene.mounted.dial, "tree"], ...hide]));
-}
-
-// The same card as *fixture* with no `weather_entity`, at *width*: its sky
-// render (the day/night stripe alone) and its size.
-async function controlNoWeather(tag, fixture, width) {
-  const config = { ...fixture.config };
-  delete config.weather_entity;
-  const mounted = await mount(tag, { ...fixture, config }, width);
-  let scene = null;
-  try {
-    if (!mounted.dial) return null;
-    scene = new Scene(mounted, Math.round(mounted.dial.getBoundingClientRect().width));
-    return { size: scene.size, sky: await skyRender(scene) };
-  } finally {
-    if (scene) scene.cleanup();
-    mounted.remove();
-  }
-}
-
-// The column of image *data* (*size* square) at dial angle *deg*: one
-// sample per pixel of radius from the edge inward (r = edge - 0.5, ...),
-// each the median colour of the STRIPE_RAY_DEG rays about *deg*, at the
-// median radius of the pixels those rays hit.
-export function column(data, size, deg, depth = STRIPE_PROBE_PX) {
-  const c = size / 2;
-  const out = [];
-  for (let k = 0; k < depth; k++) {
-    const r = c - 0.5 - k;
-    const px = [];
-    const radii = [];
-    for (const d of STRIPE_RAY_DEG) {
-      const a = ((deg + d) * Math.PI) / 180;
-      const x = Math.floor(c + r * Math.sin(a));
-      const y = Math.floor(c - r * Math.cos(a));
-      if (x < 0 || y < 0 || x >= size || y >= size) continue;
-      px.push(rgbaAt(data, y * size + x));
-      radii.push(Math.hypot(x + 0.5 - c, y + 0.5 - c));
-    }
-    out.push({ r: radii.length ? median(radii) : r, rgb: medianRgb(px) });
-  }
-  return out;
-}
-
-// A column split into runs of one colour, outermost first: each sample
-// joins the run before it when within STRIPE_RUN_CHANNEL of that run's
-// last sample. A run of one or two samples between two others is a thin dark
-// line, a run of its own, when it is at most half as far from *dark* as either
-// of them; else it is an anti-aliased edge: each of its pixels goes to the run
-// outside it by how far its colour lies from the inner run's toward the
-// outer's, the rest to the inner run. Each run has its outer and inner radius, width, median
-// colour, and whether it is the *dark* colour.
-export function stripeRuns(col, dark) {
-  const raw = [];
-  for (const s of col) {
-    if (!s.rgb) continue;
-    const last = raw[raw.length - 1];
-    if (last && gap(s.rgb, last.samples[last.samples.length - 1]) <= STRIPE_RUN_CHANNEL) {
-      last.samples.push(s.rgb);
-      last.inner = s.r - 0.5;
-    } else {
-      raw.push({ outer: s.r + 0.5, inner: s.r - 0.5, samples: [s.rgb] });
-    }
-  }
-  const out = [];
-  for (let i = 0; i < raw.length; i++) {
-    const run = raw[i];
-    const far = (samples) => gap(medianRgb(samples), dark);
-    const line = i > 0 && i < raw.length - 1 && 2 * far(run.samples) <= Math.min(far(raw[i - 1].samples), far(raw[i + 1].samples));
-    if (run.samples.length <= 2 && !line && out.length && i < raw.length - 1) {
-      const before = out[out.length - 1];
-      const after = raw[i + 1];
-      const inner = medianRgb(after.samples);
-      const per = (run.outer - run.inner) / run.samples.length;
-      for (const rgb of run.samples) {
-        const t = Math.min(1, Math.max(0, progressOf(rgb, before.rgb, inner)));
-        before.inner -= per * (1 - t);
-        after.outer += per * t;
-      }
-      continue;
-    }
-    const rgb = medianRgb(run.samples);
-    out.push({ outer: run.outer, inner: run.inner, rgb, dark: gap(rgb, dark) <= RIM_SAME_CHANNEL });
-  }
-  return out.map((r) => ({ ...r, width: r.outer - r.inner }));
-}
-
-// The sky band's three parts in a column's runs: the day/night stripe, the
-// run after the dark gutter, and the weather band's two halves inward of its
-// inner edge, taken to the whole px; null when no colour follows the gutter.
-export function skyStripes(runs) {
-  if (runs.length < 3 || !runs[0].dark || runs[1].dark) return null;
-  const width = WEATHER_BAND_PX / 2;
-  const outer = Math.round(runs[1].inner);
-  return [
-    runs[1],
-    { outer, inner: outer - width, width },
-    { outer: outer - width, inner: outer - 2 * width, width },
-  ];
-}
-
-// How many px of the *half* of the weather band an hour's arc colours: its
-// width times its pixels' mean share of the way from *dark* to the fill's
-// colour, read half a pixel from the band's *middle*.
-function fillWidth(data, grid, hour, half, middle, dark) {
-  const px = [];
-  for (let i = 0; i < grid.pixels.length; i++) {
-    const r = grid.radius[i];
-    const minutes = (grid.angle[i] - hour * 15) * 4;
-    if (r < half.inner || r > half.outer || minutes < 5 || minutes > 55) continue;
-    px.push({ r, rgb: rgbaAt(data, grid.pixels[i]) });
-  }
-  const full = medianRgb(px.filter(({ r }) => Math.abs(Math.abs(r - middle) - 0.5) < 0.2).map(({ rgb }) => rgb));
-  const shares = px.map(({ rgb }) => Math.min(1, Math.max(0, progressOf(rgb, dark, full))));
-  return (half.width * shares.reduce((a, b) => a + b, 0)) / shares.length;
-}
-
-// The median radii of several columns' stripes.
-export function medianStripes(found) {
-  return [0, 1, 2].map((k) => {
-    const outer = median(found.map((s) => s[k].outer));
-    const inner = median(found.map((s) => s[k].inner));
-    return { outer, inner, width: outer - inner };
-  });
-}
-
-// The colour of *stripe* at dial angle *deg* in *data*: the median of the
-// STRIPE_RAY_DEG rays over its interior radii (a pixel clear of each edge,
-// the middle radius when it is thinner).
-function stripeColor(data, size, deg, stripe) {
-  const c = size / 2;
-  const radii = [];
-  for (let r = stripe.outer - 1; r >= stripe.inner + 1; r -= 1) radii.push(r);
-  if (!radii.length) radii.push((stripe.outer + stripe.inner) / 2);
-  const px = [];
-  for (const r of radii) {
-    for (const d of STRIPE_RAY_DEG) {
-      const a = ((deg + d) * Math.PI) / 180;
-      const x = Math.floor(c + r * Math.sin(a));
-      const y = Math.floor(c - r * Math.cos(a));
-      if (x < 0 || y < 0 || x >= size || y >= size) continue;
-      px.push(rgbaAt(data, y * size + x));
-    }
-  }
-  return medianRgb(px);
-}
-
-// The gutter's colour in a sky render: the median of the pixels 2 to 4 px
-// in from the dial's edge.
-function gutterColor(data, size) {
-  const px = [];
-  for (let deg = 2.5; deg < 360; deg += 5) {
-    for (const s of column(data, size, deg, 5).slice(2, 4)) if (s.rgb) px.push(s.rgb);
-  }
-  return medianRgb(px) || DIAL_DARK;
-}
-
-export function hslOf(rgb) {
-  const [r, g, b] = rgb.map((v) => v / 255);
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  const d = max - min;
-  if (d === 0) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  let h;
-  if (max === r) h = ((g - b) / d) % 6;
-  else if (max === g) h = (b - r) / d + 2;
-  else h = (r - g) / d + 4;
-  return [(h * 60 + 360) % 360, s, l];
-}
-
-// On the hour colours read from the stripes: *temps* and *chances* are lists
-// of { value, rgb, hour }, *dark* the gutter's colour.
-export function judgeWeatherValues(temps, chances, dark, wv) {
-  const hh = (h) => `${String(h).padStart(2, "0")}:00`;
-  for (const t of temps) {
-    const [h, s] = hslOf(t.rgb);
-    t.hue = h > 300 ? h - 360 : h;
-    wv.check("temperature", s >= MIN_SATURATION, `${t.value} °C at ${hh(t.hour)} is ${hex(t.rgb)}, which has no hue`);
-    if (t.value <= COLD_C) {
-      wv.check("temperature", Math.abs(t.hue - COLD_HUE) <= HUE_TOLERANCE, `${t.value} °C at ${hh(t.hour)} is ${hex(t.rgb)}, hue ${t.hue.toFixed(1)}, want ${COLD_HUE}`);
-    }
-    if (t.value >= HOT_C) {
-      wv.check("temperature", Math.abs(t.hue) <= HUE_TOLERANCE, `${t.value} °C at ${hh(t.hour)} is ${hex(t.rgb)}, hue ${t.hue.toFixed(1)}, want 0`);
-    }
-  }
-  for (const a of temps) {
-    for (const b of temps) {
-      if (a.value < b.value && a.hue < b.hue - HUE_SLACK) {
-        wv.check("temperature", false, `${a.value} °C (${hh(a.hour)}) hue ${a.hue.toFixed(1)} is under ${b.value} °C (${hh(b.hour)}) hue ${b.hue.toFixed(1)}`);
-      }
-    }
-  }
-  for (const c of chances) {
-    c.contrast = contrastOf(c.rgb, dark);
-    if (c.value === 0) {
-      wv.check("precipitation", gap(c.rgb, dark) <= RIM_SAME_CHANNEL, `0 % at ${hh(c.hour)} is ${hex(c.rgb)}, not the gutter's ${hex(dark)}`);
-    }
-    if (c.value === 100) {
-      wv.check("precipitation", c.contrast >= FULL_CHANCE_CONTRAST, `100 % at ${hh(c.hour)} is ${hex(c.rgb)}, ${c.contrast.toFixed(2)}:1 against ${hex(dark)}`);
-    }
-  }
-  for (const a of chances) {
-    for (const b of chances) {
-      if (a.value < b.value && b.contrast < a.contrast - CONTRAST_SLACK) {
-        wv.check("precipitation", false, `${b.value} % (${hh(b.hour)}) at ${b.contrast.toFixed(2)}:1 is under ${a.value} % (${hh(a.hour)}) at ${a.contrast.toFixed(2)}:1`);
-      }
-    }
-  }
-}
-
-// The weather band's two edges at each hour, dark (see `stripes` at the top).
-function judgeDarkEdges(grid, data, edge, hours, dark, wv) {
-  const line = hours.map(() => []);
-  const lit = [];
-  const [from, to] = RIM_INNER_EDGE_PX;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    const depth = edge - grid.radius[i];
-    const hour = Math.floor(grid.angle[i] / 15);
-    const minutes = (grid.angle[i] - hour * 15) * 4;
-    const off = gap(rgbaAt(data, grid.pixels[i]), dark);
-    if (Math.abs(depth - DARK_LINE_PX) < 0.1) line[hour].push(off);
-    const clear = Math.max(from, GRAPHS_MIDDLE_PX + hours[hour].precipitation_px + 1.5);
-    if (minutes < 5 || minutes > 55 || depth < clear || depth > to) continue;
-    if (off > RIM_SAME_CHANNEL) lit.push(grid.angle[i]);
-  }
-  for (const [hour, offs] of line.entries()) {
-    offs.sort((a, b) => a - b);
-    const off = offs[Math.floor(offs.length / 4)];
-    wv.check("stripes", off <= DARK_LINE_CHANNEL, `no dark px beside the day/night stripe at ${String(hour).padStart(2, "0")}:00: three in four pixels are at least ${off} off ${hex(dark)}`);
-  }
-  wv.check("stripes", lit.length <= COVER_TOLERANCE_PX, `the band's inner edge is not dark: ${lit.length} px, first at ${(lit[0] ?? 0).toFixed(1)} deg`);
-}
-
-// The weather stripes of a `mode: "stripes"` fixture, read once and kept as
-// `measured.stripes` (measureGutter and measureWeather both judge by them):
-// its sky render, the gutter's colour, the hours the day/night stripe is read
-// at (none when the card shows no sun), the three parts found at each, and
-// their radii (the median over those hours when at least
-// STRIPE_CALIBRATION_HOURS show them, which *cache* then holds for the dial
-// *width*; else the radii of the last card of that width that showed them;
-// null when none did). Null on any other fixture.
-async function weatherStripes(scene, fixture, measured, cache, width) {
-  const expect = fixture.expect.weather;
-  if (!expect || expect.mode !== "stripes") return null;
-  if (measured.stripes) return measured.stripes;
-  const sky = await skyRender(scene);
-  const size = scene.size;
-  const dark = gutterColor(sky.data, size);
-  const calibrating = fixture.expect.sun ? expect.hours : [];
-  const found = [];
-  for (const h of calibrating) {
-    const st = skyStripes(stripeRuns(column(sky.data, size, h.hour * 15 + 7.5), dark));
-    if (st) found.push(st);
-  }
-  let radii = null;
-  if (found.length >= STRIPE_CALIBRATION_HOURS) {
-    radii = medianStripes(found);
-    cache.set(width, radii);
-  } else {
-    radii = cache.get(width) || null;
-  }
-  measured.stripes = { sky, dark, calibrating, found, radii };
-  return measured.stripes;
-}
-
-// The weather stripe checks on one fixture. *controlOf* mounts the same card
-// with no weather entity; *cache* holds the stripe radii per dial width from
-// the last card that showed them.
-async function measureWeather(scene, fixture, wv, measured, controlOf, cache, width) {
-  const expect = fixture.expect.weather;
-  if (!expect) return;
-  const control = await controlOf();
-  if (!control || control.size !== scene.size) {
-    wv.failAll("inconclusive: the same card with no weather_entity did not render at this size");
-    return;
-  }
-  const size = scene.size;
-  const edge = size / 2;
-  const grid = scene.grid;
-  if (expect.mode === "none") {
-    const sky = await skyRender(scene);
-    let bad = 0;
-    let first = null;
-    for (let i = 0; i < grid.pixels.length; i++) {
-      if (grid.radius[i] > edge - 1.5) continue;
-      const a = rgbaAt(sky.data, grid.pixels[i]);
-      const b = rgbaAt(control.sky.data, grid.pixels[i]);
-      if (Math.max(gap(a, b), Math.abs(a[3] - b[3])) > RIM_SAME_CHANNEL) {
-        bad += 1;
-        if (!first) first = { a, b, angle: grid.angle[i], r: grid.radius[i] };
-      }
-    }
-    wv.check(
-      "no_value",
-      bad <= COVER_TOLERANCE_PX,
-      first
-        ? `the sky band is not as without the weather entity: ${bad} px differ, first ${hex(first.a)} for ${hex(first.b)} at ${first.angle.toFixed(1)} deg, r ${first.r.toFixed(1)}`
-        : "sky band ok"
-    );
-    return;
-  }
-  const { sky, dark, calibrating, found, radii } = await weatherStripes(scene, fixture, measured, cache, width);
-  const hours = expect.hours;
-  if (!radii) {
-    const why = `no day/night stripe inside the gutter: ${found.length} of ${calibrating.length} hours show it, and no card ${width} px wide did`;
-    wv.check("stripes", false, why);
-    for (const c of ["ticks", "temperature", "precipitation", "no_value", "numerals"]) wv.check(c, false, `inconclusive: ${why}`);
-    return;
-  }
-  const [dayNight, temperature, chance] = radii;
-  const where = `${dayNight.inner.toFixed(1)}..${dayNight.outer.toFixed(1)} px from the center`;
-  wv.check("stripes", dayNight.width >= STRIPE_MIN_PX - STRIPE_WIDTH_SLACK_PX, `the day/night stripe is ${dayNight.width.toFixed(2)} px wide (${where})`);
-  wv.check("stripes", edge - dayNight.outer >= GUTTER_MIN_PX, `the day/night stripe reaches ${dayNight.outer.toFixed(1)} px, ${(edge - dayNight.outer).toFixed(1)} px from the dial's edge: no ${GUTTER_MIN_PX} px gutter`);
-  // The day/night stripe keeps the card's day/night colours.
-  let off = 0;
-  let firstOff = null;
-  const bins = Math.round(360 / RIM_BIN_DEG);
-  for (let k = 0; k < bins; k++) {
-    const deg = (k + 0.5) * RIM_BIN_DEG;
-    const got = stripeColor(sky.data, size, deg, dayNight);
-    const want = stripeColor(control.sky.data, size, deg, dayNight);
-    if (!got || !want || gap(got, want) > RIM_SAME_CHANNEL) {
-      off += 1;
-      if (!firstOff) firstOff = `${hex(got)} for ${hex(want)} at ${deg.toFixed(2)} deg`;
-    }
-  }
-  wv.check("stripes", off === 0, `the day/night stripe is not the card's day/night colour at ${off} bins, first ${firstOff}`);
-  // Each hour's two fills.
-  const middle = temperature.inner;
-  const hh = (h) => `${String(h).padStart(2, "0")}:00`;
-  const hourColor = (stripe, hour) => {
-    const lo = hour * 15 + WEATHER_EDGE_DEG + RIM_BIN_DEG / 2;
-    const hi = (hour + 1) * 15 - WEATHER_EDGE_DEG - RIM_BIN_DEG / 2;
-    const colors = [];
-    for (let deg = lo; deg <= hi + 1e-9; deg += RIM_BIN_DEG) colors.push({ deg, rgb: stripeColor(sky.data, size, deg, stripe) });
-    const rgb = medianRgb(colors.map((c) => c.rgb).filter(Boolean));
-    const stray = colors.find((c) => !c.rgb || gap(c.rgb, rgb) > RIM_SAME_CHANNEL);
-    return { rgb, stray };
-  };
-  const temps = [];
-  const chances = [];
-  for (const h of hours) {
-    const pairs = [
-      [temperature, h.temperature, h.temperature_px, temps, "temperature"],
-      [chance, h.precipitation, h.precipitation_px, chances, "precipitation"],
-    ];
-    for (const [half, value, px, list, name] of pairs) {
-      if (px > 0) {
-        const got = fillWidth(sky.data, grid, h.hour, half, middle, dark);
-        wv.check("stripes", Math.abs(got - px) <= FILL_WIDTH_TOLERANCE_PX, `the ${name} over ${hh(h.hour)} fills ${got.toFixed(2)} px, want ${px.toFixed(2)}`);
-        if (px < FILL_COLOR_MIN_PX) continue;
-      }
-      const fill = px === 0 ? half : half === temperature ? { outer: middle + px, inner: middle } : { outer: middle, inner: middle - px };
-      const c = hourColor(fill, h.hour);
-      wv.check("stripes", !c.stray, c.stray ? `the ${name} fill over ${hh(h.hour)} is ${hex(c.rgb)} but ${hex(c.stray.rgb)} at ${c.stray.deg.toFixed(2)} deg` : "ok");
-      if (value === null) {
-        wv.check("no_value", gap(c.rgb, dark) <= RIM_SAME_CHANNEL, `the ${name} half over ${hh(h.hour)}, which has no value there, is ${hex(c.rgb)}, not the gutter's ${hex(dark)}`);
-      } else {
-        list.push({ value, rgb: c.rgb, hour: h.hour });
-      }
-    }
-  }
-  judgeDarkEdges(grid, sky.data, edge, hours, dark, wv);
-  judgeWeatherValues(temps, chances, dark, wv);
-  // The ticks and numerals over the sky band.
-  const band = stripeBand(radii);
-  const footprint = bandFootprint(grid, band);
-  const { flags } = footprint;
-  const renders = { withRim: sky, footprint };
-  const inv = measured.inv;
-  const ticks = await scene.render(new Map(inv.markings.map((e) => [e, "show"])));
-  let outside = 0;
-  let firstOut = null;
-  for (let i = 0; i < grid.pixels.length; i++) {
-    if (!ticks.flags[i]) continue;
-    const r = grid.radius[i];
-    if (r < band.inner - BAND_SLACK_PX || r > band.outer + BAND_SLACK_PX) {
-      outside += 1;
-      if (!firstOut) firstOut = { angle: grid.angle[i], r };
-    }
-  }
-  const range = `${band.inner.toFixed(1)}..${band.outer.toFixed(1)} px`;
-  wv.check("ticks", outside <= COVER_TOLERANCE_PX, firstOut ? `${outside} tick px lie outside the sky band (${range}), first at ${firstOut.angle.toFixed(1)} deg, r ${firstOut.r.toFixed(1)}` : "ok");
-  const joint = await rimRenderShowing(scene, ".marking");
-  const steps = Math.round(360 / TICK_STEP_DEG);
-  const tickGroup = (i) => Math.round(grid.angle[i] / TICK_STEP_DEG) % steps;
-  const checked = contrastOnRim(scene, ticks, joint, renders, tickGroup, (k) => `tick at ${(k * TICK_STEP_DEG).toFixed(2)} deg`, wv, "ticks", WEATHER_TICK_CONTRAST);
-  wv.check("ticks", checked > 0, "inconclusive: no tick mark lies on the sky band");
-  let onBand = 0;
-  for (let i = 0; i < grid.pixels.length; i++) if (measured.numerals.flags[i] && flags[i]) onBand += 1;
-  wv.check("numerals", onBand <= COVER_TOLERANCE_PX, `the hour numerals paint ${onBand} px on the sky band (${range})`);
 }
 
 // Pressing a travel icon or an uncovered part of a travel wedge leaves each
@@ -3884,7 +2654,7 @@ async function pressTravel(tag, fixture, width, t, plan) {
 
 // Every painter the alarm icon's painter may not hold.
 const DIAL_PAINTERS =
-  ".event, .overflow-mark, .sun-marker, .travel-icon, .hour, .marking, " +
+  ".event, .overflow-mark, .sun-marker, .travel-icon, .hour, " +
   ".rim, .wrapper, .hand, .full-day-event, " +
   MARK_PAINTER;
 
@@ -4071,9 +2841,8 @@ function sunIconBoxes(scene, fixture, inv) {
   return out;
 }
 
-// The alarm icon checks on one fixture. *bandOf* gives the sky band's place on
-// a card that paints none.
-async function measureAlarm(scene, fixture, a, measured, bandOf) {
+// The alarm icon checks on one fixture.
+async function measureAlarm(scene, fixture, a, measured) {
   const expect = fixture.expect.alarm;
   if (!expect) return;
   const { inv, numerals, shown, transit, marks } = measured;
@@ -4109,23 +2878,18 @@ async function measureAlarm(scene, fixture, a, measured, bandOf) {
   }
 
   // In the gutter, clear of everything else.
-  const renders = measured.rim ? measured.rim.renders : await rimRenders(scene);
-  const band = skyBand(scene, renders) || (await bandOf());
-  if (!band) {
-    a.check("icon", false, "inconclusive: no sky band, not even on the same card with show_sun: true");
-  } else {
-    if (box) {
-      const { inner, outer } = boxRadii(box);
-      a.check(
-        "icon",
-        inner >= band.outer - BOX_SLACK_PX && outer <= edge + BOX_SLACK_PX,
-        `the alarm icon's box ${inner.toFixed(1)}..${outer.toFixed(1)} px from the center, not wholly in the gutter ${band.outer.toFixed(1)}..${edge} px`
-      );
-    }
-    let inward = 0;
-    for (let i = 0; i < length; i++) if (mask.flags[i] && grid.radius[i] < band.outer) inward++;
-    a.check("icon", inward <= COVER_TOLERANCE_PX, `the alarm icon paints ${inward} px inward of the gutter (r < ${band.outer.toFixed(1)})`);
+  const band = skyBandOf(edge);
+  if (box) {
+    const { inner, outer } = boxRadii(box);
+    a.check(
+      "icon",
+      inner >= band.outer - BOX_SLACK_PX && outer <= edge + BOX_SLACK_PX,
+      `the alarm icon's box ${inner.toFixed(1)}..${outer.toFixed(1)} px from the center, not wholly in the gutter ${band.outer.toFixed(1)}..${edge} px`
+    );
   }
+  let inward = 0;
+  for (let i = 0; i < length; i++) if (mask.flags[i] && grid.radius[i] < band.outer) inward++;
+  a.check("icon", inward <= COVER_TOLERANCE_PX, `the alarm icon paints ${inward} px inward of the gutter (r < ${band.outer.toFixed(1)})`);
   const n = shared(mask, numerals);
   a.check("icon", n <= COVER_TOLERANCE_PX, `the alarm icon paints on the hour numerals (${n} px)`);
   for (const w of shown) {
@@ -4149,26 +2913,7 @@ async function measureAlarm(scene, fixture, a, measured, bandOf) {
 
   // 3:1 against the dial under it, its colour read from a joint render.
   const joint = await rimRenderShowing(scene, ALARM_PAINTER);
-  let peak = 0;
-  for (let i = 0; i < length; i++) if (mask.flags[i]) peak = Math.max(peak, mask.data[grid.pixels[i] * 4 + 3]);
-  const strong = [];
-  const under = [];
-  for (let i = 0; i < length; i++) {
-    if (!mask.flags[i]) continue;
-    const p = grid.pixels[i];
-    under.push(rgbaAt(renders.withRim.data, p));
-    if (mask.data[p * 4 + 3] >= STRONG_SHARE * peak) strong.push(rgbaAt(joint.data, p));
-  }
-  const color = medianRgb(strong);
-  let low = Infinity;
-  let worst = null;
-  for (const u of under) {
-    const c = contrastOf(color, u);
-    if (c < low) {
-      low = c;
-      worst = u;
-    }
-  }
+  const { color, low, worst } = contrastAgainst(grid, mask, joint, measured.sky);
   a.check("icon", low >= ALARM_CONTRAST, `the alarm icon ${hex(color)} on ${hex(worst)}: ${low.toFixed(2)}:1`);
 
   // Its place: at its time, or moved off a sun icon.
@@ -4532,10 +3277,12 @@ async function controlMarks(tag, fixture, width) {
   }
 }
 
-// The colour of *mask*'s strongly painted pixels as *joint* paints them,
-// and its lowest contrast against the pixels of *under* below its painted
-// area.
-function contrastAgainst(grid, mask, joint, under) {
+// The colour of what *mask* paints, as the joint render shows it (the median of
+// its strongly painted pixels), and its least contrast to a pixel under it in
+// the render *under*; with *offWhite*, pixels in or beside white don't count.
+function contrastAgainst(grid, mask, joint, under, offWhite = false) {
+  const white = (p) => luminance(rgbaAt(under.data, p)) > WHITE_LUMINANCE;
+  const beside = (p) => [-1, 0, 1].some((y) => [-1, 0, 1].some((x) => white(p + y * grid.size + x)));
   let peak = 0;
   for (let i = 0; i < grid.pixels.length; i++) if (mask.flags[i]) peak = Math.max(peak, mask.data[grid.pixels[i] * 4 + 3]);
   const strong = [];
@@ -4543,7 +3290,7 @@ function contrastAgainst(grid, mask, joint, under) {
   for (let i = 0; i < grid.pixels.length; i++) {
     if (!mask.flags[i]) continue;
     const p = grid.pixels[i];
-    below.push(rgbaAt(under.data, p));
+    if (!offWhite || !beside(p)) below.push(rgbaAt(under.data, p));
     if (mask.data[p * 4 + 3] >= STRONG_SHARE * peak) strong.push(rgbaAt(joint.data, p));
   }
   const color = medianRgb(strong);
@@ -4668,8 +3415,7 @@ async function measureMarks(scene, fixture, mv, measured, controlOf) {
   }
 
   // Each mark's icon, temperature, place and contrast; Its read-out on hover.
-  const renders = measured.rim ? measured.rim.renders : await rimRenders(scene);
-  const band = measured.skyBand || skyBand(scene, renders);
+  const band = skyBandOf(edge);
   const joint = byHour.size ? await rimRenderShowing(scene, MARK_PAINTER) : null;
   const generic = [];
   for (const h of hours) {
@@ -4695,19 +3441,15 @@ async function measureMarks(scene, fixture, mv, measured, controlOf) {
       mv.check("marks", false, `inconclusive: the ${h.clock} mark paints nothing`);
       continue;
     }
-    if (!band) {
-      mv.check("marks", false, "inconclusive: no sky band to find the gutter by");
-    } else {
-      const { inner, outer } = boxRadii(m.box);
-      mv.check(
-        "marks",
-        inner >= band.outer - BOX_SLACK_PX && outer <= edge + BOX_SLACK_PX,
-        `the ${h.clock} mark's box ${inner.toFixed(1)}..${outer.toFixed(1)} px from the center, not wholly in the gutter ${band.outer.toFixed(1)}..${edge} px`
-      );
-      let inward = 0;
-      for (let i = 0; i < length; i++) if (mask.flags[i] && grid.radius[i] < band.outer) inward++;
-      mv.check("marks", inward <= COVER_TOLERANCE_PX, `the ${h.clock} mark paints ${inward} px inward of the gutter`);
-    }
+    const { inner, outer } = boxRadii(m.box);
+    mv.check(
+      "marks",
+      inner >= band.outer - BOX_SLACK_PX && outer <= edge + BOX_SLACK_PX,
+      `the ${h.clock} mark's box ${inner.toFixed(1)}..${outer.toFixed(1)} px from the center, not wholly in the gutter ${band.outer.toFixed(1)}..${edge} px`
+    );
+    let inward = 0;
+    for (let i = 0; i < length; i++) if (mask.flags[i] && grid.radius[i] < band.outer) inward++;
+    mv.check("marks", inward <= COVER_TOLERANCE_PX, `the ${h.clock} mark paints ${inward} px inward of the gutter`);
     const n = shared(mask, numerals);
     mv.check("marks", n <= COVER_TOLERANCE_PX, `the ${h.clock} mark paints on the hour numerals (${n} px)`);
     for (const w of shown) {
@@ -4725,14 +3467,14 @@ async function measureMarks(scene, fixture, mv, measured, controlOf) {
     // 3:1 for the icon and 4.5:1 for the temperature, against the gutter.
     const iconMask = m.icon ? await scene.renderOne(m.icon.closest("svg") || m.icon, "tree") : null;
     if (iconMask && iconMask.count) {
-      const c = contrastAgainst(grid, iconMask, joint, renders.withRim);
+      const c = contrastAgainst(grid, iconMask, joint, measured.sky);
       mv.check("marks", c.low >= MARK_ICON_CONTRAST, `the ${h.clock} mark's icon ${hex(c.color)} on ${hex(c.worst)}: ${c.low.toFixed(2)}:1`);
     } else {
       mv.check("marks", false, `inconclusive: the ${h.clock} mark's icon paints nothing`);
     }
     if (h.text !== null) {
       if (m.textMask && m.textMask.count) {
-        const c = contrastAgainst(grid, m.textMask, joint, renders.withRim);
+        const c = contrastAgainst(grid, m.textMask, joint, measured.sky);
         mv.check("marks", c.low >= MARK_TEXT_CONTRAST, `the ${h.clock} mark's temperature ${hex(c.color)} on ${hex(c.worst)}: ${c.low.toFixed(2)}:1`);
       } else {
         mv.check("marks", false, `inconclusive: the ${h.clock} mark's temperature paints nothing`);
@@ -4871,7 +3613,7 @@ async function pressChecks(tag, fixture, width, v, s) {
       // `wedges` asks for the summary on a press within the part of the
       // wedge that no "+N" mark or in-wedge icon covers (a press on a mark
       // lists the mark's events instead, one on an icon its trip), so a
-      // wedge's press point keeps clear of both, as pressLabels' does.
+      // wedge's press point keeps clear of both.
       const exclude = target.kind === "wedge" ? await coversOf(scene, fixture, inv) : null;
       const [i] = scene.samples(mask, exclude, 1);
       if (i === undefined) {
@@ -4914,80 +3656,52 @@ async function pressChecks(tag, fixture, width, v, s) {
 }
 
 // ---------------------------------------------------------------------------
-// The labels
+// The names in the wedges
 // ---------------------------------------------------------------------------
 
-// The pure parts below are exported for the node unit test
-// (tests/test_sectograph_fixture_render.py); coordinates are dial pixels,
-// y down, angles clockwise from the top.
-
-export function graphemes(text) {
-  const seg = new Intl.Segmenter("en", { granularity: "grapheme" });
-  return [...seg.segment(String(text))].map((s) => s.segment);
-}
-
-// What a shown string is, measured against the summary: the whole summary, a
-// prefix of `chars` characters plus "…" (a trailing space before the "…" not
-// counted), or neither.
-export function shownForm(summary, text) {
-  const t = String(text).replace(/\s+/g, " ").trim();
-  const whole = String(summary).replace(/\s+/g, " ").trim();
-  if (t === whole) return { kind: "whole", chars: graphemes(whole).length };
-  if (!t.endsWith(ELLIPSIS)) return { kind: "other", chars: 0 };
-  const base = t.slice(0, -ELLIPSIS.length).trimEnd();
-  const g = graphemes(base);
-  const w = graphemes(whole);
-  const isPrefix = g.length < w.length && g.every((c, i) => c === w[i]);
-  if (!isPrefix || g.length === 0) return { kind: "other", chars: 0 };
-  return { kind: "truncated", chars: g.length };
-}
-
-// The prefix of `chars` characters plus "…", the trailing space dropped.
-export function prefixText(summary, chars) {
-  return graphemes(summary).slice(0, chars).join("").trimEnd() + ELLIPSIS;
-}
-
-// The string a box `boxWidth` wide shows of `text` under text-overflow:
-// ellipsis: the longest prefix whose width plus "…" fits, then "…".
-export function ellipsisShown(text, boxWidth, widthOf) {
-  if (widthOf(text) <= boxWidth + 0.5) return text;
-  const g = graphemes(text);
-  let best = "";
-  for (let k = 1; k < g.length; k++) {
-    const head = g.slice(0, k).join("");
-    if (widthOf(head + ELLIPSIS) <= boxWidth + 0.01) best = head;
-    else break;
+// The names of a card that is first drawn under other conditions, once those
+// have passed, each under a check of its own in the verdicts *l*.
+async function remountNames(tag, fixture, width, l, judge) {
+  const judged = async (check, style, settle) => {
+    const mounted = await mount(tag, fixture, width, style);
+    await settle(mounted);
+    for (let k = 0; k < 3; k++) await tick();
+    measureNames(mounted, fixture, l, check, judge);
+    mounted.remove();
+  };
+  // The card never hears of `loadingdone`, which Safari does not send.
+  const withhold = (event) => event.stopImmediatePropagation();
+  document.fonts.addEventListener("loadingdone", withhold);
+  await judged("late_font", `font-family: ${LATE_FONT};`, () => {
+    l.check("late_font", document.fonts.status === "loading", "inconclusive: the font was not late");
+    return document.fonts.ready;
+  });
+  document.fonts.removeEventListener("loadingdone", withhold);
+  // As in a dialog that grows as it opens.
+  for (const scale of [0, 0.8]) {
+    await judged("scaled", `transform: scale(${scale});`, ({ container }) => {
+      container.style.transform = "";
+    });
   }
-  return best + ELLIPSIS;
+  // Safari rounds the box of a part of a text outward to whole px.
+  const measured = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = function () {
+    const box = measured.call(this);
+    const { startContainer: node, startOffset, endOffset } = this;
+    if (node.nodeType !== Node.TEXT_NODE || endOffset - startOffset === node.length) return box;
+    const [left, right] = [Math.floor(box.left), Math.ceil(box.right)];
+    return new DOMRect(left, box.top, right - left, box.height);
+  };
+  try {
+    await judged("whole_px", "", () => {});
+  } finally {
+    Range.prototype.getBoundingClientRect = measured;
+  }
 }
 
-// The axis `dir` (a unit vector) of a label whose glyphs' midpoint is
-// `mid`, about the dial center `c`: its angle (from the axis, on the side
-// of the center the midpoint lies), how far the axis is from the line to
-// the center (degrees) and whether the text runs outward.
-export function axisVerdict(dir, mid, c) {
-  const [dx, dy] = dir;
-  const rx = mid[0] - c[0];
-  const ry = mid[1] - c[1];
-  const r = Math.hypot(rx, ry);
-  const along = r > 0 ? (dx * rx + dy * ry) / r : 0;
-  const deviation = (Math.acos(Math.min(1, Math.abs(along))) * 180) / Math.PI;
-  // The radial direction the axis lies along, pointing at the midpoint.
-  const sx = along >= 0 ? dx : -dx;
-  const sy = along >= 0 ? dy : -dy;
-  const angle = ((Math.atan2(sx, -sy) * 180) / Math.PI + 360) % 360;
-  return { angle, deviation, outward: along > 0 };
-}
-
-// Whether a radial label at `angle` running outward (or not) reads the
-// right way: center to rim below 180, rim to center from 180 (bottom to top
-// at exactly 180).
-export function readsAsRequired(angle, outward) {
-  const a = ((angle % 360) + 360) % 360;
-  const from180 = a >= 180 - SIDE_TOLERANCE_DEG && a < 360 - SIDE_TOLERANCE_DEG;
-  const nearTop = a >= 360 - SIDE_TOLERANCE_DEG;
-  if (nearTop) return outward;
-  return from180 ? !outward : outward;
+// A summary's title: runs of whitespace collapsed to one space, trimmed.
+export function titleOf(summary) {
+  return String(summary).replace(/\s+/g, " ").trim();
 }
 
 function polarPoint(c, r, deg) {
@@ -5000,1443 +3714,71 @@ function steps(from, to, step) {
   return Array.from({ length: n + 1 }, (_, k) => from + ((to - from) * k) / n);
 }
 
-// Whether a rectangle `length` by `thick`, its midpoint at radius `rm` on
-// the radial line at `phi`, lies in `area` (x, y) => bool and between
-// radii `ring` [inner, outer]. Corners first, then the edges, then the
-// inside, every FIT_SAMPLE_PX.
-export function rectFits(area, c, ring, rm, phi, length, thick) {
-  if (length < 0 || thick <= 0) return false;
-  const a = (phi * Math.PI) / 180;
-  const u = [Math.sin(a), -Math.cos(a)];
-  const n = [Math.cos(a), Math.sin(a)];
-  const at = (s, t) => [c[0] + s * u[0] + t * n[0], c[1] + s * u[1] + t * n[1]];
-  const s0 = rm - length / 2;
-  const s1 = rm + length / 2;
-  const h = thick / 2;
-  const ok = (s, t) => {
-    const [x, y] = at(s, t);
-    const r = Math.hypot(x - c[0], y - c[1]);
-    if (r < ring[0] - 1e-6 || r > ring[1] + 1e-6) return false;
-    return area(x, y);
-  };
-  for (const [s, t] of [[s0, -h], [s0, h], [s1, -h], [s1, h]]) {
-    if (!ok(s, t)) return false;
-  }
-  const ss = steps(s0, s1, FIT_SAMPLE_PX);
-  const ts = steps(-h, h, FIT_SAMPLE_PX);
-  for (const s of ss) if (!ok(s, -h) || !ok(s, h)) return false;
-  for (const t of ts) if (!ok(s0, t) || !ok(s1, t)) return false;
-  for (const s of ss) for (const t of ts) if (!ok(s, t)) return false;
-  return true;
-}
-
-// The first angle in [a0, a1] (scanned from the middle outward every
-// `step` degrees) at which rectFits holds, or null.
-export function fitAngle(area, c, ring, rm, a0, a1, length, thick, step = FIT_STEP_DEG) {
-  const mid = (a0 + a1) / 2;
-  const half = (a1 - a0) / 2;
-  for (let k = 0; k * step <= half + 1e-9; k++) {
-    for (const phi of k === 0 ? [mid] : [mid - k * step, mid + k * step]) {
-      if (rectFits(area, c, ring, rm, phi, length, thick)) return phi;
-    }
-  }
-  return null;
-}
-
-// Surely / at all, for one width (see the header).
-export function fitOf(area, c, ring, a0, a1, width, line) {
-  const rm = (ring[0] + ring[1]) / 2;
-  const sure = fitAngle(
-    area, c, ring, rm, a0, a1,
-    width + 2 * FIT_MARGIN_PX, line + 2 * FIT_THICK_MARGIN_PX
-  );
-  if (sure !== null) return { sure: true, any: true, at: sure };
-  const any = fitAngle(
-    area, c, ring, rm, a0, a1,
-    Math.max(0, width - 2 * FIT_MARGIN_PX), Math.max(0.01, line - 2 * FIT_THICK_MARGIN_PX)
-  );
-  return { sure: false, any: any !== null, at: any };
-}
-
-// The verdict on one wedge's shown text, from the fit of its whole summary and
-// of its first 3 characters plus "…": "whole", "truncated", "hidden", or
-// "open" (inside the margin).
-export function labelRegime(whole, three) {
-  if (whole.sure) return "whole";
-  if (three && three.sure) return "truncated";
-  if (!whole.any && !(three && three.any)) return "hidden";
-  return "open";
-}
-
-// ---- Arc labels and the choice --------------------------------------------
-
-// A summary's title: runs of whitespace collapsed to one space, trimmed.
-export function titleOf(summary) {
-  return String(summary).replace(/\s+/g, " ").trim();
-}
-
-// A shown string's count: the number of the title's graphemes in it,
-// leaving out "…" and a trailing space (0 for neither the whole title nor
-// a prefix of it plus "…").
-export function shownCount(summary, text) {
-  const f = shownForm(summary, text);
-  return f.kind === "other" ? 0 : f.chars;
-}
-
-// The shown count of the best text in one orientation, read with `fits` (a
-// string => { sure, any }): { sure, any }. The whole title when it fits, else
-// the longest prefix of at least 3 graphemes (a trailing space not counted)
-// whose text plus "…" fits, else 0. A longer prefix is never narrower, so the
-// longest is found by bisection.
-export function bestCounts(summary, fits) {
-  const title = titleOf(summary);
-  const g = graphemes(title);
-  if (g.length === 0) return { sure: 0, any: 0 };
-  const memo = new Map();
-  const fit = (text) => {
-    if (!memo.has(text)) memo.set(text, fits(text));
-    return memo.get(text);
-  };
-  const whole = fit(title);
-  const countOf = (k) => graphemes(g.slice(0, k).join("").trimEnd()).length;
-  const best = (key) => {
-    if (whole[key]) return g.length;
-    let [ok, fail] = [LABEL_MIN_PREFIX - 1, g.length];
-    while (fail - ok > 1) {
-      const k = (ok + fail) >> 1;
-      if (fit(prefixText(title, k))[key]) ok = k;
-      else fail = k;
-    }
-    if (ok < LABEL_MIN_PREFIX) return 0;
-    const n = countOf(ok);
-    return n >= LABEL_MIN_PREFIX ? n : 0;
-  };
-  return { sure: best("sure"), any: best("any") };
-}
-
-// The choice from each orientation's best counts: "arc" when the arc surely
-// shows more than the radial can, "radial" when the arc can show no more than
-// the radial surely does (a tie is radial), "hidden" when neither can show
-// anything, else "open".
-export function chooseOrientation(radial, arc) {
-  if (radial.any === 0 && arc.any === 0) return "hidden";
-  if (arc.sure > radial.any) return "arc";
-  if (radial.sure > 0 && arc.any <= radial.sure) return "radial";
-  return "open";
-}
-
-// The regime of one orientation's best counts for a title of `n`
-// graphemes: "whole", "truncated", "hidden" or "open".
-export function countRegime(counts, n) {
-  if (n > 0 && counts.sure === n) return "whole";
-  if (counts.sure >= LABEL_MIN_PREFIX && counts.any < n) return "truncated";
-  if (counts.any === 0) return "hidden";
-  return "open";
-}
-
-function angleAbout(c, [x, y]) {
-  return ((Math.atan2(x - c[0], -(y - c[1])) * 180) / Math.PI + 360) % 360;
-}
-
-// The runs of angles (each [from, to], degrees, within [a0, a1]) over which a
-// band `thick` thick about the ring's middle radius lies in `area` (x, y) =>
-// bool and in `ring` [inner, outer], sampled every FIT_SAMPLE_PX along its
-// outer edge and across it.
-export function arcRuns(area, c, ring, a0, a1, thick, radius = null) {
-  const rm = radius === null ? (ring[0] + ring[1]) / 2 : radius;
-  const ri = rm - thick / 2;
-  const ro = rm + thick / 2;
-  if (!(thick > 0) || ri < ring[0] - 1e-6 || ro > ring[1] + 1e-6) return [];
-  const stepDeg = (FIT_SAMPLE_PX / ro) * (180 / Math.PI);
-  const angles = steps(a0, a1, stepDeg);
-  const radii = steps(ri, ro, FIT_SAMPLE_PX);
-  const runs = [];
-  let start = null;
-  let prev = null;
-  for (const phi of angles) {
-    const free = radii.every((r) => {
-      const [x, y] = polarPoint(c, r, phi);
-      return area(x, y);
-    });
-    if (free && start === null) start = phi;
-    if (!free && start !== null) {
-      runs.push([start, prev]);
-      start = null;
-    }
-    prev = phi;
-  }
-  if (start !== null) runs.push([start, prev]);
-  return runs;
-}
-
-// Whether an arc line `width` long (laid-out width) fits in a wedge (see
-// the header, "arc fit"): a function of the width giving { sure, any, at },
-// `at` the middle of a run it fits in.
-export function arcFitter(area, c, ring, a0, a1, line) {
-  const rm = (ring[0] + ring[1]) / 2;
-  const sureRuns = arcRuns(area, c, ring, a0, a1, line + 2 * FIT_THICK_MARGIN_PX);
-  const anyRuns = arcRuns(area, c, ring, a0, a1, Math.max(0.01, line - 2 * FIT_THICK_MARGIN_PX));
-  const degrees = (w, r) => (w / r) * (180 / Math.PI);
-  const holds = (runs, need) => {
-    if (need > ARC_MAX_DEG + 1e-9) return null;
-    const run = runs.find(([from, to]) => to - from >= need - 1e-9);
-    return run ? (run[0] + run[1]) / 2 : null;
-  };
-  return (width) => {
-    const sure = holds(sureRuns, degrees(width + 2 * FIT_MARGIN_PX, rm - line / 2));
-    if (sure !== null) return { sure: true, any: true, at: sure };
-    const any = holds(anyRuns, degrees(Math.max(0, width - 2 * FIT_MARGIN_PX), rm + line / 2));
-    return { sure: false, any: any !== null, at: any };
-  };
-}
-
-export function arcFitOf(area, c, ring, a0, a1, width, line) {
-  return arcFitter(area, c, ring, a0, a1, line)(width);
-}
-
-// Whether the band from angle `from` to `to` (the way the text runs:
-// `clockwise`), `thick` thick about radius `r`, lies in `area` and in
-// `ring`, sampled every FIT_SAMPLE_PX; and its span (degrees).
-export function arcBandFits(area, c, ring, from, to, clockwise, r, thick) {
-  const span = clockwise ? (((to - from) % 360) + 360) % 360 : (((from - to) % 360) + 360) % 360;
-  const a0 = clockwise ? from : from - span;
-  const ri = r - thick / 2;
-  const ro = r + thick / 2;
-  let inside = ri >= ring[0] - 1e-6 && ro <= ring[1] + 1e-6;
-  if (inside) {
-    const stepDeg = (FIT_SAMPLE_PX / ro) * (180 / Math.PI);
-    for (const phi of steps(a0, a0 + span, stepDeg)) {
-      for (const rr of steps(ri, ro, FIT_SAMPLE_PX)) {
-        const [x, y] = polarPoint(c, rr, phi);
-        if (!area(x, y)) {
-          inside = false;
-          break;
-        }
-      }
-      if (!inside) break;
-    }
-  }
-  return { fits: inside && span <= ARC_MAX_DEG + 1e-9, span };
-}
-
-// The orientation of a glyph ({ center, start, end }) about the dial
-// center `c`: "radial" when its direction of travel lies within 45 degrees
-// of the radius through its center, "arc" otherwise; null when it has no
-// direction.
-export function glyphOrientation(glyph, c) {
-  const ax = glyph.end[0] - glyph.start[0];
-  const ay = glyph.end[1] - glyph.start[1];
-  const rx = glyph.center[0] - c[0];
-  const ry = glyph.center[1] - c[1];
-  const a = Math.hypot(ax, ay);
-  const r = Math.hypot(rx, ry);
-  if (!(a > 0) || !(r > 0)) return null;
-  return Math.abs((ax * rx + ay * ry) / (a * r)) >= RADIAL_SHARE ? "radial" : "arc";
-}
-
-// An arc line read from its glyphs (in reading order, each { center,
-// start, end }) about the dial center `c`: its circle's radius and how far
-// the farthest glyph center lies from it (spread); whether every glyph's
-// tops point away from the center (topsOut: true, false toward it, null
-// mixed) and whether every glyph runs clockwise (clockwise: true, false
-// counter-clockwise, null mixed); its angle and its span (degrees).
-export function arcReading(glyphs, c) {
-  const radii = glyphs.map((g) => Math.hypot(g.center[0] - c[0], g.center[1] - c[1]));
-  const lo = Math.min(...radii);
-  const hi = Math.max(...radii);
-  let out = true;
-  let inward = true;
-  let cw = true;
-  let ccw = true;
-  for (const g of glyphs) {
-    const ax = g.end[0] - g.start[0];
-    const ay = g.end[1] - g.start[1];
-    const rx = g.center[0] - c[0];
-    const ry = g.center[1] - c[1];
-    // Tops point to the left of the direction of travel (y down).
-    const up = ay * rx - ax * ry;
-    if (!(up > 0)) out = false;
-    if (!(up < 0)) inward = false;
-    // The clockwise tangent at the glyph is (-ry, rx).
-    const turn = -ax * ry + ay * rx;
-    if (!(turn > 0)) cw = false;
-    if (!(turn < 0)) ccw = false;
-  }
-  const first = angleAbout(c, glyphs[0].start);
-  const last = angleAbout(c, glyphs[glyphs.length - 1].end);
-  let span = null;
-  let angle = null;
-  if (cw) {
-    span = (((last - first) % 360) + 360) % 360;
-    angle = (first + span / 2) % 360;
-  } else if (ccw) {
-    span = (((first - last) % 360) + 360) % 360;
-    angle = (((first - span / 2) % 360) + 360) % 360;
-  }
-  return {
-    radius: (lo + hi) / 2,
-    spread: (hi - lo) / 2,
-    topsOut: out ? true : inward ? false : null,
-    clockwise: cw ? true : ccw ? false : null,
-    angle,
-    span,
-    from: first,
-    to: last,
-  };
-}
-
-// Whether an arc label at `angle` reads the right way: from 270 to below 90
-// (through 0), tops away from the center and clockwise; from 90 to below 270,
-// tops toward the center and counter-clockwise.
-export function arcReadsAsRequired(angle, topsOut, clockwise) {
-  if (angle === null || angle === undefined) return false;
-  const a = ((angle % 360) + 360) % 360;
-  const lower = a >= 90 - ARC_SIDE_TOLERANCE_DEG && a < 270 - ARC_SIDE_TOLERANCE_DEG;
-  return lower ? topsOut === false && clockwise === false : topsOut === true && clockwise === true;
-}
-
-// ---- Labels of more than one line ---------
-
-// The lines of a shown label (see the header, "lines"): `items` are its glyphs
-// in reading order ({ ch, center, start, end }) with a { space: true } marker
-// for each whitespace character between them. A glyph starts a new line when
-// its key (an arc label: its center's distance from the dial center `c`; a
-// radial label: its center's offset across the first glyph's direction) lies
-// more than half the line box `line` from the mean key of the line so far.
-// Each line: its glyphs, its text (its glyphs' characters, a single space
-// where whitespace separates them) and its mean key.
-export function groupLines(items, c, orientation, line) {
-  const first = items.find((g) => !g.space);
-  if (!first) return [];
-  const dx = first.end[0] - first.start[0];
-  const dy = first.end[1] - first.start[1];
-  const len = Math.hypot(dx, dy) || 1;
-  const d = [dx / len, dy / len];
-  const keyOf = (g) =>
-    orientation === "arc"
-      ? Math.hypot(g.center[0] - c[0], g.center[1] - c[1])
-      : -(g.center[0] - c[0]) * d[1] + (g.center[1] - c[1]) * d[0];
-  const lines = [];
-  let current = null;
-  let space = false;
-  for (const g of items) {
-    if (g.space) {
-      space = current !== null;
-      continue;
-    }
-    const key = keyOf(g);
-    if (current === null || Math.abs(key - current.key) > line / 2) {
-      current = { glyphs: [], text: "", key, keys: [] };
-      lines.push(current);
-      space = false;
-    }
-    current.text += (space && current.text ? " " : "") + (g.ch || "");
-    space = false;
-    current.glyphs.push(g);
-    current.keys.push(key);
-    current.key = current.keys.reduce((a, b) => a + b, 0) / current.keys.length;
-  }
-  return lines.map(({ glyphs, text, key }) => ({ glyphs, text, key }));
-}
-
-// Whether `words` can be broken, in order, into exactly `caps.length`
-// non-empty lines, line k (words joined by single spaces, measured with
-// `widthOf`) no wider than caps[k].
-export function fitsInLines(words, widthOf, caps) {
-  const n = caps.length;
-  const count = words.length;
-  if (n === 0 || count < n) return false;
-  let can = new Array(count + 1).fill(false);
-  can[0] = true;
-  for (let k = 0; k < n; k++) {
-    const next = new Array(count + 1).fill(false);
-    for (let i = 0; i < count; i++) {
-      if (!can[i]) continue;
-      for (let j = i + 1; j <= count; j++) {
-        if (widthOf(words.slice(i, j).join(" ")) <= caps[k]) next[j] = true;
-        else break;
-      }
-    }
-    can = next;
-  }
-  return can[count];
-}
-
-// The offsets, across the radius at angle `phi` (along n = (cos phi, sin
-// phi)), of the middles of `n` radial lines `pitch` apart about it, in
-// reading order: the first on the side the glyph tops point to (-n below
-// 180 degrees, where the text runs center to rim; +n from 180 on).
-export function radialSlotOffsets(n, phi, pitch) {
-  const a = ((phi % 360) + 360) % 360;
-  const sign = a < 180 ? 1 : -1;
-  return Array.from({ length: n }, (_, k) => sign * (k - (n - 1) / 2) * pitch);
-}
-
-// The radii of `n` concentric arc lines `pitch` apart about the ring's
-// middle radius `rm`, in reading order: outermost first where the glyph
-// tops point away from the center (`topsOut`), innermost first otherwise.
-export function arcSlotRadii(n, rm, pitch, topsOut) {
-  const sign = topsOut ? 1 : -1;
-  return Array.from({ length: n }, (_, k) => rm + sign * ((n - 1) / 2 - k) * pitch);
-}
-
-// Whether two lines' visible text overlaps by more than
-// LINE_OVERLAP_TOLERANCE_PX. Arc lines ({ r, lo, span }: the circle's radius,
-// and the clockwise start and span in degrees of its text) overlap when their
-// bands, `line` thick, share radii and their angle ranges share angles; radial
-// lines ({ s0, s1, t0, t1 }: along and across the label's axis) when both
-// ranges share more than the tolerance.
-export function linesOverlap(a, b, line) {
-  const tol = LINE_OVERLAP_TOLERANCE_PX;
-  if ("r" in a) {
-    if (Math.abs(a.r - b.r) >= line - tol) return false;
-    const d = ((((b.lo - a.lo) % 360) + 540) % 360) - 180;
-    return d < a.span - 1e-9 && -d < b.span - 1e-9;
-  }
-  const share = (x0, x1, y0, y1) => Math.min(x1, y1) - Math.max(x0, y0);
-  return share(a.s0, a.s1, b.s0, b.s1) > tol && share(a.t0, a.t1, b.t0, b.t1) > tol;
-}
-
-// A memoized lookup of `area` (x, y) => bool on a grid of AREA_CELL_PX.
-function memoArea(area) {
-  const seen = new Map();
-  return (x, y) => {
-    const ix = Math.round(x / AREA_CELL_PX);
-    const iy = Math.round(y / AREA_CELL_PX);
-    const key = ix * 1048576 + iy;
-    let hit = seen.get(key);
-    if (hit === undefined) {
-      hit = area(ix * AREA_CELL_PX, iy * AREA_CELL_PX);
-      seen.set(key, hit);
-    }
-    return hit;
-  };
-}
-
-// The multi-line fit of radial lines (see the header, "multi-line fit"): a
-// function of a text and, optionally, the one line count to try, giving {
-// sure, any }, true when the text breaks at its spaces into 2 to
-// MULTI_MAX_LINES lines that each fit their slot at some angle in [a0, a1]
-// (scanned every MULTI_STEP_DEG).
-export function radialMultiFitter(area, c, ring, a0, a1, line, widthOf) {
-  const rm = (ring[0] + ring[1]) / 2;
-  const look = memoArea(area);
-  const inside = (x, y) => {
-    const r = Math.hypot(x - c[0], y - c[1]);
-    return r >= ring[0] - 1e-6 && r <= ring[1] + 1e-6 && look(x, y);
-  };
-  const maxHalf = (ring[1] - ring[0]) / 2 + 1;
-  // Half the longest rectangle about radius rm along the radius at `phi`,
-  // across it from t0 to t1, lying inside; -1 when none does.
-  const halfRoom = (phi, t0, t1) => {
-    const a = (phi * Math.PI) / 180;
-    const u = [Math.sin(a), -Math.cos(a)];
-    const n = [Math.cos(a), Math.sin(a)];
-    const ts = steps(t0, t1, FIT_SAMPLE_PX);
-    const strip = (s) =>
-      ts.every((t) => inside(c[0] + s * u[0] + t * n[0], c[1] + s * u[1] + t * n[1]));
-    if (!strip(rm)) return -1;
-    let h = 0;
-    while (h + FIT_SAMPLE_PX <= maxHalf && strip(rm - h - FIT_SAMPLE_PX) && strip(rm + h + FIT_SAMPLE_PX)) {
-      h += FIT_SAMPLE_PX;
-    }
-    // Refine the last step by bisection.
-    let [ok, fail] = [h, h + FIT_SAMPLE_PX];
-    for (let k = 0; k < 5; k++) {
-      const mid = (ok + fail) / 2;
-      if (mid <= maxHalf && strip(rm - mid) && strip(rm + mid)) ok = mid;
-      else fail = mid;
-    }
-    return ok;
-  };
-  const cache = new Map();
-  const capacities = (n, kind) => {
-    const key = `${kind}:${n}`;
-    if (cache.has(key)) return cache.get(key);
-    const thick = kind === "sure" ? line + 2 * MULTI_THICK_MARGIN_PX : Math.max(0.01, line - 2 * MULTI_THICK_MARGIN_PX);
-    const seen = new Set();
-    const out = [];
-    for (const phi of steps(a0, a1, MULTI_STEP_DEG)) {
-      const offsets = radialSlotOffsets(n, phi, thick);
-      const halves = offsets.map((t) => halfRoom(phi, t - thick / 2, t + thick / 2));
-      if (halves.some((h) => h < 0)) continue;
-      // A line off the radius reaches further from the center at its far
-      // corners than along it, so centering its distances on the middle radius
-      // moves it inward by `shift`; a sure room gives that up at both ends.
-      const shift = (t, h) => {
-        const ts = [t - thick / 2, t + thick / 2].map(Math.abs);
-        const outer = Math.max(...ts);
-        const inner = t - thick / 2 <= 0 && t + thick / 2 >= 0 ? 0 : Math.min(...ts);
-        return (Math.hypot(rm + h, outer) - (rm + h) + Math.hypot(rm - h, inner) - (rm - h)) / 2;
-      };
-      const caps = halves.map((h, k) =>
-        kind === "sure" ? 2 * (h - shift(offsets[k], h)) - 2 * MULTI_MARGIN_PX : 2 * h + 2 * MULTI_MARGIN_PX
-      );
-      const sig = caps.map((x) => x.toFixed(1)).join(",");
-      if (!seen.has(sig)) {
-        seen.add(sig);
-        out.push(caps);
-      }
-    }
-    cache.set(key, out);
-    return out;
-  };
-  return multiFit(capacities, widthOf);
-}
-
-// The arrangements of `n` arc lines worth trying, as capacities in reading
-// order: the outermost circle `sep` outside the ring's middle radius `rm` and
-// the innermost `sep` inside it, each line between them `thick` inside the
-// line before plus a shift, MULTI_SPREAD_STEP_PX / 2 at a time (the card's
-// ARC_LATTICE_PX), that never shrinks from line to line (so no two lines
-// overlap); `capAt(r)` is a line's capacity on the circle of radius r, null
-// where its band has no room. For every such arrangement one with at least as
-// much capacity on every line is kept: a line further in only when it holds
-// more than at every shift between it and the line before's, and a start of an
-// arrangement only when no other with its last line no further in holds as
-// much on every line.
-export function arcArrangementCaps(n, rm, sep, thick, capAt, topsOut) {
-  const step = MULTI_SPREAD_STEP_PX / 2;
-  const top = rm + sep;
-  const steps = Math.round((2 * sep - (n - 1) * thick) / step);
-  const radius = (j, i) => top - j * thick - i * step;
-  const [outer, inner] = [capAt(top), capAt(rm - sep)];
-  if (outer === null || inner === null) return [];
-  const holds = (b, a) => b.every((x, k) => x >= a[k]);
-  const keep = (items, asGood) =>
-    items.filter((a, k) => !items.some((b, m) => m !== k && asGood(b, a) && (m < k || !asGood(a, b))));
-  let starts = [{ shift: 0, caps: [outer] }];
-  for (let j = 1; j < n - 1; j++) {
-    const next = [];
-    for (const { shift, caps } of starts) {
-      let most = -Infinity;
-      for (let i = shift; i <= steps; i++) {
-        const cap = capAt(radius(j, i));
-        if (cap !== null && cap > most) {
-          most = cap;
-          next.push({ shift: i, caps: [...caps, cap] });
-        }
-      }
-    }
-    starts = keep(next, (b, a) => b.shift <= a.shift && holds(b.caps, a.caps));
-  }
-  return keep(
-    starts.map(({ caps }) => [...caps, inner]),
-    holds
-  ).map((caps) => (topsOut ? caps : [...caps].reverse()));
-}
-
-// The multi-line fit of arc lines (see the header, "multi-line fit"): as
-// radialMultiFitter, each line on its own circle (arcArrangementCaps, tops
-// away from the center when `topsOut`: the outermost and innermost circles
-// about the ring's middle radius a line box apart or further,
-// MULTI_SPREAD_STEP_PX at a time, and the circles between them anywhere a line
-// box or more apart), along the longest run of angles in [a0, a1] where its
-// band lies in the area and the ring, at most ARC_MAX_DEG.
-export function arcMultiFitter(area, c, ring, a0, a1, line, widthOf, topsOut) {
-  const rm = (ring[0] + ring[1]) / 2;
-  const look = memoArea(area);
-  // The longest run (degrees, at most ARC_MAX_DEG) of a band `thick` thick
-  // about the circle of radius `r`, found once.
-  const spans = new Map();
-  const spanAt = (r, thick) => {
-    const key = `${r} ${thick}`;
-    if (!spans.has(key)) {
-      const runs = arcRuns(look, c, ring, a0, a1, thick, r);
-      spans.set(key, Math.min(ARC_MAX_DEG, Math.max(0, ...runs.map(([from, to]) => to - from))));
-    }
-    return spans.get(key);
-  };
-  const cache = new Map();
-  const capacities = (n, kind) => {
-    const key = `${kind}:${n}`;
-    if (cache.has(key)) return cache.get(key);
-    const thick = kind === "sure" ? line + 2 * MULTI_THICK_MARGIN_PX : Math.max(0.01, line - 2 * MULTI_THICK_MARGIN_PX);
-    const capAt = (r) => {
-      const deg = spanAt(r, thick);
-      if (!(deg > 0)) return null;
-      const rad = (deg * Math.PI) / 180;
-      return kind === "sure" ? rad * (r - line / 2) - 2 * MULTI_MARGIN_PX : rad * (r + line / 2) + 2 * MULTI_MARGIN_PX;
+// The lines that the event *el* shows, as tests/sectograph_card_names.mjs
+// takes them, from where the page has laid out their text. *widthOf* gives a
+// text's width at a size.
+function nameLines(el, center, widthOf) {
+  const at = (x, y) => [x - center[0], y - center[1]];
+  return [...el.querySelectorAll(".label, .label-arc")].filter(displayed).map((label) => {
+    const curved = label.classList.contains("label-arc");
+    const cs = getComputedStyle(label);
+    const text = shownText(label);
+    const size = parseFloat(cs.fontSize);
+    const line = {
+      text,
+      size,
+      weight: Number(cs.fontWeight),
+      white: (curved ? cs.fill : cs.color) === "rgb(255, 255, 255)",
+      width: widthOf(text, size),
     };
-    const seen = new Set();
-    const out = [];
-    // The outermost and innermost lines a line box apart, then
-    // MULTI_SPREAD_STEP_PX further apart at a time while their bands stay
-    // in the ring.
-    const half = (ring[1] - ring[0]) / 2;
-    for (let k = 0; ; k++) {
-      const sep = ((n - 1) * thick) / 2 + (k * MULTI_SPREAD_STEP_PX) / 2;
-      if (sep + thick / 2 > half + 1e-6) break;
-      for (const caps of arcArrangementCaps(n, rm, sep, thick, capAt, topsOut)) {
-        const sig = caps.join(",");
-        if (!seen.has(sig)) {
-          seen.add(sig);
-          out.push(caps);
-        }
-      }
+    if (!curved) {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const r = range.getBoundingClientRect();
+      const [x, y] = at(r.left + r.width / 2, r.top + r.height / 2);
+      const m = label.closest("foreignObject").getScreenCTM();
+      return { ...line, pitch: parseFloat(cs.lineHeight), x, y, angle: (Math.atan2(m.b, m.a) * 180) / Math.PI };
     }
-    cache.set(key, out);
-    return out;
-  };
-  return multiFit(capacities, widthOf);
-}
-
-function multiFit(capacities, widthOf) {
-  return (text, only = null) => {
-    const words = String(text).split(" ").filter((w) => w !== "");
-    const result = { sure: false, any: false };
-    for (const kind of ["sure", "any"]) {
-      for (let n = 2; n <= Math.min(MULTI_MAX_LINES, words.length); n++) {
-        if (only !== null && n !== only) continue;
-        if (capacities(n, kind).some((caps) => fitsInLines(words, widthOf, caps))) {
-          result[kind] = true;
-          break;
-        }
-      }
-    }
-    if (result.sure) result.any = true;
-    return result;
-  };
-}
-
-// ---- Reading the page -----------------------------------------------------
-
-// The elements under a label element that carry their own text.
-function textCarriers(labelEl) {
-  return [labelEl, ...labelEl.querySelectorAll("*")].filter((el) => {
-    if (!displayed(el)) return false;
-    const tag = el.tagName.toLowerCase();
-    if (tag === "title" || tag === "style") return false;
-    return [...el.childNodes].some(
-      (n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== ""
-    );
-  });
-}
-
-// The direction (screen, unit vector) the text of `el` runs.
-function runDirection(el) {
-  const html = [];
-  let node = el;
-  while (node && !(node instanceof SVGGraphicsElement)) {
-    html.push(node);
-    node = node.parentElement;
-  }
-  if (!node) return null;
-  const ctm = node.getScreenCTM();
-  if (!ctm) return null;
-  let m = new DOMMatrix([ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f]);
-  for (const h of html.reverse()) {
-    const t = getComputedStyle(h).transform;
-    if (t && t !== "none") m = m.multiply(new DOMMatrix(t));
-  }
-  const cs = getComputedStyle(el);
-  let v = [1, 0];
-  if (["vertical-rl", "vertical-lr", "sideways-rl"].includes(cs.writingMode)) v = [0, 1];
-  else if (cs.writingMode === "sideways-lr") v = [0, -1];
-  if (cs.direction === "rtl") v = [-v[0], -v[1]];
-  const dx = m.a * v[0] + m.c * v[1];
-  const dy = m.b * v[0] + m.d * v[1];
-  const len = Math.hypot(dx, dy);
-  return len > 0 ? [dx / len, dy / len] : null;
-}
-
-const FONT_PROPS = [
-  "font-family",
-  "font-size",
-  "font-weight",
-  "font-style",
-  "font-stretch",
-  "font-variant",
-  "font-kerning",
-  "font-feature-settings",
-  "letter-spacing",
-  "word-spacing",
-  "text-transform",
-];
-
-// The label font (a text carrier's computed font and line box), kept for
-// fixtures whose labels are all hidden.
-let labelFont = null;
-
-function fontOf(el) {
-  const cs = getComputedStyle(el);
-  const line = parseFloat(cs.lineHeight);
-  return {
-    css: FONT_PROPS.map((p) => `${p}: ${cs.getPropertyValue(p)};`).join(" "),
-    line: Number.isFinite(line) && line > 0 ? line : LABEL_LINE_PX,
-  };
-}
-
-// Widths of strings in the label font (laid out as the page lays text
-// out), and how far a string's first painted pixel lies past its start
-// when drawn by the same rasterizer as the isolated renders (`leadOf`).
-// The rasterizer draws "…" from a fallback font wider than the page's, so
-// the visible text is placed from its first glyph's ink and its width as
-// the page lays it out, never from the ink of its last glyph.
-function widthMeter(font) {
-  const span = document.createElement("span");
-  span.setAttribute(
-    "style",
-    `position: absolute; left: -10000px; top: 0; white-space: pre; ${font.css}`
-  );
-  document.body.appendChild(span);
-  const cache = new Map();
-  const widthOf = (text) => {
-    if (!cache.has(text)) {
-      span.textContent = text;
-      cache.set(text, span.getBoundingClientRect().width);
-    }
-    return cache.get(text);
-  };
-  const leads = new Map();
-  const leadOf = async (text) => {
-    if (!leads.has(text)) {
-      const size = Math.ceil(widthOf(text) + 40);
-      const box = document.createElement("div");
-      box.setAttribute("style", `width: ${size}px; height: ${size}px; position: relative;`);
-      const t = document.createElement("span");
-      t.setAttribute(
-        "style",
-        `position: absolute; left: 10px; top: 10px; white-space: pre; color: white; ${font.css}`
-      );
-      t.textContent = text;
-      box.append(t);
-      const data = await rasterizeMarkup(new XMLSerializer().serializeToString(box), size);
-      let peak = 0;
-      for (let p = 3; p < data.length; p += 4) peak = Math.max(peak, data[p]);
-      let first = Infinity;
-      for (let p = 0; p < data.length / 4; p++) {
-        if (data[p * 4 + 3] > Math.max(ALPHA_FLOOR, peak / 2)) first = Math.min(first, p % size);
-      }
-      leads.set(text, Number.isFinite(first) ? first + 0.5 - 10 : 0);
-    }
-    return leads.get(text);
-  };
-  return { widthOf, leadOf, remove: () => span.remove() };
-}
-
-// SVG geometry painting a wedge: its shapes other than labels and
-// continuation markers, and other than paths that only carry text (inside
-// <defs>, or the target of a <textPath>).
-function paintedGeometry(wedgeEl) {
-  const labels = new Set(labelElements(wedgeEl));
-  const root = wedgeEl.getRootNode();
-  const tracks = new Set();
-  for (const tp of root.querySelectorAll ? root.querySelectorAll("textPath") : []) {
-    const ref = tp.getAttribute("href") || tp.getAttribute("xlink:href") || "";
-    if (ref.startsWith("#")) {
-      const target = root.getElementById ? root.getElementById(ref.slice(1)) : root.querySelector(`[id="${CSS.escape(ref.slice(1))}"]`);
-      if (target) tracks.add(target);
-    }
-  }
-  return [wedgeEl, ...wedgeEl.querySelectorAll("*")].filter((el) => {
-    if (!(el instanceof SVGGeometryElement) || tracks.has(el)) return false;
-    for (let n = el; n && n !== wedgeEl.parentElement; n = n.parentElement) {
-      if (labels.has(n) || (n.classList && n.classList.contains("continues"))) return false;
-      if (n.tagName && n.tagName.toLowerCase() === "defs") return false;
-    }
-    return true;
-  });
-}
-
-function insideAny(shapes, x, y) {
-  for (const { el, inv } of shapes) {
-    const p = new DOMPoint(x, y).matrixTransform(inv);
-    if (el.isPointInFill(new DOMPoint(p.x, p.y))) return true;
-  }
-  return false;
-}
-
-function shapesOf(els) {
-  return els
-    .map((el) => {
-      const m = el.getScreenCTM();
-      return m ? { el, inv: m.inverse() } : null;
-    })
-    .filter(Boolean);
-}
-
-// The radii [min, max] of the outlines of `els` about screen point `c`.
-function outlineRadii(els, c) {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const el of els) {
-    const m = el.getScreenCTM();
-    if (!m || !el.getTotalLength) continue;
-    const total = el.getTotalLength();
-    const n = Math.max(8, Math.ceil(total / 0.25));
-    for (let k = 0; k <= n; k++) {
-      const p = el.getPointAtLength((total * k) / n);
-      const q = new DOMPoint(p.x, p.y).matrixTransform(m);
-      const r = Math.hypot(q.x - c[0], q.y - c[1]);
-      lo = Math.min(lo, r);
-      hi = Math.max(hi, r);
-    }
-  }
-  return [lo, hi];
-}
-
-// The glyphs of a shown label's elements (see the header, "glyphs"), in
-// document order.
-function labelGlyphs(labelEls) {
-  const out = [];
-  for (const labelEl of labelEls) {
-    const nodes = [labelEl, ...labelEl.querySelectorAll("*")];
-    for (const node of nodes) {
-      if (!displayed(node)) continue;
-      const tag = node.tagName.toLowerCase();
-      if (tag === "title" || tag === "style") continue;
-      if (node instanceof SVGElement) {
-        // The root <text> of SVG text (not a <tspan> or <textPath> in it).
-        if (node instanceof SVGTextElement) svgGlyphs(node, out);
-        continue;
-      }
-      for (const child of node.childNodes) {
-        if (child.nodeType === Node.TEXT_NODE && child.textContent.trim() !== "") {
-          htmlGlyphs(child, node, out);
-        }
-      }
-    }
-  }
-  return out;
-}
-
-function svgGlyphs(text, out) {
-  const m = text.getScreenCTM();
-  if (!m) return;
-  const at = (x, y) => {
-    const q = new DOMPoint(x, y).matrixTransform(m);
-    return [q.x, q.y];
-  };
-  const chars = text.getNumberOfChars();
-  const raw = text.textContent;
-  // The addressable characters, as the text's own string or with its
-  // whitespace collapsed (and trimmed) the way SVG lays it out.
-  const source = [raw, raw.replace(/\s+/g, " "), raw.replace(/\s+/g, " ").trim()].find(
-    (t) => t.length === chars
-  );
-  const glyphAt = (i, ch) => {
-    let s;
-    let e;
-    let box;
-    try {
-      s = text.getStartPositionOfChar(i);
-      e = text.getEndPositionOfChar(i);
-      box = text.getExtentOfChar(i);
-    } catch {
-      return null;
-    }
-    if (Math.hypot(e.x - s.x, e.y - s.y) < 0.01) return null;
-    const corners = [
-      at(box.x, box.y),
-      at(box.x + box.width, box.y),
-      at(box.x, box.y + box.height),
-      at(box.x + box.width, box.y + box.height),
-    ];
+    const m = label.getScreenCTM();
+    const place = (x, y) => {
+      const q = new DOMPoint(x, y).matrixTransform(m);
+      return at(q.x, q.y);
+    };
+    const middle = (k) => {
+      const b = label.getExtentOfChar(k);
+      return place(b.x + b.width / 2, b.y + b.height / 2);
+    };
+    const last = label.getNumberOfChars() - 1;
+    const ends = [label.getStartPositionOfChar(0), label.getEndPositionOfChar(last)];
+    const [from, end] = ends.map((q) => pointAngle(place(q.x, q.y)));
+    const way = Math.sign(signedAngle(pointAngle(middle(1)), from));
     return {
-      ch,
-      exact: true,
-      center: [0, 1].map((k) => corners.reduce((acc, p) => acc + p[k], 0) / 4),
-      start: at(s.x, s.y),
-      end: at(e.x, e.y),
+      ...line,
+      radius: median([...Array(last + 1).keys()].map((k) => Math.hypot(...middle(k)))),
+      from,
+      to: from + way * ((((way * (end - from)) % 360) + 360) % 360),
     };
-  };
-  if (source !== undefined) {
-    // One glyph per grapheme, read at its first UTF-16 unit; whitespace as a
-    // space marker.
-    const seg = new Intl.Segmenter("en", { granularity: "grapheme" });
-    for (const { index, segment } of seg.segment(source)) {
-      if (segment.trim() === "") {
-        out.push({ space: true });
-        continue;
-      }
-      const g = glyphAt(index, segment);
-      if (g) out.push(g);
-    }
-    return;
-  }
-  let previous = null;
-  for (let i = 0; i < chars; i++) {
-    const g = glyphAt(i, null);
-    if (!g) continue;
-    const key = `${g.start} ${g.end}`;
-    if (key === previous) continue;
-    previous = key;
-    out.push(g);
-  }
-}
-
-function htmlGlyphs(node, el, out) {
-  const dir = runDirection(el);
-  if (!dir) return;
-  const seg = new Intl.Segmenter("en", { granularity: "grapheme" });
-  for (const { index, segment } of seg.segment(node.textContent)) {
-    if (segment.trim() === "") {
-      out.push({ space: true });
-      continue;
-    }
-    const range = document.createRange();
-    range.setStart(node, index);
-    range.setEnd(node, index + segment.length);
-    const rect = range.getBoundingClientRect();
-    if (!(rect.width > 0 && rect.height > 0)) continue;
-    const center = [rect.left + rect.width / 2, rect.top + rect.height / 2];
-    out.push({
-      ch: segment,
-      center,
-      start: [center[0] - dir[0] / 2, center[1] - dir[1] / 2],
-      end: [center[0] + dir[0] / 2, center[1] + dir[1] / 2],
-    });
-  }
-}
-
-// The string a shown label shows: per label element, its HTML carriers'
-// own text (a box clipped with text-overflow: ellipsis showing the longest
-// prefix that fits plus "…"), or its SVG text whole; joined by spaces.
-function shownLabelText(labelEls, meter) {
-  const parts = [];
-  for (const el of labelEls) {
-    const carriers = textCarriers(el);
-    const html = carriers.filter((c) => !(c instanceof SVGElement));
-    if (html.length === 0) {
-      const own = shownText(el);
-      if (own) parts.push(own);
-      continue;
-    }
-    for (const c of html) {
-      const own = [...c.childNodes]
-        .filter((n) => n.nodeType === Node.TEXT_NODE)
-        .map((n) => n.textContent)
-        .join("")
-        .replace(/\s+/g, " ")
-        .trim();
-      const cs = getComputedStyle(c);
-      const clips = cs.overflowX !== "visible" && c.clientWidth > 0 && c.scrollWidth > c.clientWidth + 1;
-      if (!clips) parts.push(own);
-      else if (cs.textOverflow !== "ellipsis") parts.push(`${own} [clipped]`);
-      else parts.push(meter ? ellipsisShown(own, c.clientWidth, meter.widthOf) : own);
-    }
-  }
-  return parts.filter(Boolean).join(" ");
-}
-
-// Whether an HTML text carrier clips its text (its box narrower than its
-// content, with overflow hidden).
-function clipsText(el) {
-  if (el instanceof SVGElement) return false;
-  const cs = getComputedStyle(el);
-  return cs.overflowX !== "visible" && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1;
-}
-
-function tops(a) {
-  return `tops ${a.topsOut === null ? "mixed" : a.topsOut ? "out" : "in"}, ${a.clockwise === null ? "mixed" : a.clockwise ? "clockwise" : "counter-clockwise"}`;
-}
-
-// Whether the rectangle s0..s1 along unit axis `d` and t0..t1 across it
-// (along `nv`), both about the dial center `c`, lies in `area` and in
-// `ring`, sampled every FIT_SAMPLE_PX.
-function rectInArea(area, c, ring, d, nv, s0, s1, t0, t1) {
-  if (!(s1 > s0) || !(t1 > t0)) return false;
-  for (const s of steps(s0, s1, FIT_SAMPLE_PX)) {
-    for (const t of steps(t0, t1, FIT_SAMPLE_PX)) {
-      const x = c[0] + s * d[0] + t * nv[0];
-      const y = c[1] + s * d[1] + t * nv[1];
-      const r = Math.hypot(x - c[0], y - c[1]);
-      if (r < ring[0] - 1e-6 || r > ring[1] + 1e-6 || !area(x, y)) return false;
-    }
-  }
-  return true;
-}
-
-// The checks of a shown label of more than one line (see the header, "lines");
-// its shown text, form and counts are judged by the caller.
-function checkLines({ l, name, lines, orientation, text, form, cScreen, ring, rm, area, font, meter, fitters, outcome }) {
-  const line = font ? font.line : LABEL_LINE_PX;
-  const n = lines.length;
-  const texts = lines.map((x) => x.text);
-  // Every break falls at a space in the title, so the lines joined by single
-  // spaces are the title or a prefix of it plus "…".
-  l.check(
-    "lines",
-    form.kind !== "other" && texts.slice(0, -1).every((t) => !t.includes(ELLIPSIS)),
-    `label of ${name}: lines ${JSON.stringify(texts)} do not break at the title's spaces`
-  );
-  // No more lines than its shown text needs.
-  const fit = fitters[orientation];
-  if (fit && form.kind !== "other") {
-    let fewer = fit.one(text).sure ? 1 : 0;
-    for (let m = 2; m < n && !fewer; m++) if (fit.many(text, m).sure) fewer = m;
-    l.check("lines", fewer === 0, `label of ${name} takes ${n} lines although ${JSON.stringify(text)} fits ${orientation} on ${fewer}`);
-  }
-
-  if (orientation === "arc") {
-    const readings = lines.map((x) => arcReading(x.glyphs, cScreen));
-    if (readings.some((a) => a.clockwise === null)) {
-      l.check("shown_text", false, `arc label of ${name}: a line's glyphs run both ways`);
-      return;
-    }
-    // Each line's clockwise start and span, and the block's angle: the
-    // middle of the angles all its lines cover.
-    const spans = readings.map((a) => ({ lo: a.clockwise ? a.from : a.to, span: a.span }));
-    const lo0 = spans[0].lo;
-    const rel = spans.map((s) => ((((s.lo - lo0) % 360) + 540) % 360) - 180);
-    const from = Math.min(...rel);
-    const to = Math.max(...rel.map((d, i) => d + spans[i].span));
-    const angle = (((lo0 + (from + to) / 2) % 360) + 360) % 360;
-    outcome.angle = Number(angle.toFixed(2));
-    for (const [i, a] of readings.entries()) {
-      const which = `line ${i + 1} of the arc label of ${name}`;
-      l.check("arc_reading", a.spread <= ARC_RADIUS_TOLERANCE_PX, `${which}: glyph centers ${(2 * a.spread).toFixed(2)} px apart in radius (circle ${a.radius.toFixed(2)})`);
-      l.check("arc_reading", arcReadsAsRequired(angle, a.topsOut, a.clockwise), `${which} (label at ${angle.toFixed(2)} deg): ${tops(a)}`);
-      const band = arcBandFits(
-        area, cScreen, ring, a.from, a.to, a.clockwise, a.radius,
-        Math.max(0.01, line - 2 * FIT_THICK_MARGIN_PX)
-      );
-      l.check("shown_text", band.fits, `${which}: its visible text (${band.span.toFixed(2)} deg at radius ${a.radius.toFixed(2)}) does not fit its wedge`);
-    }
-    const bands = readings.map((a, i) => ({ r: a.radius, lo: spans[i].lo, span: spans[i].span }));
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        l.check("lines", !linesOverlap(bands[i], bands[j], line), `arc label of ${name}: lines ${i + 1} and ${j + 1} overlap (radii ${bands[i].r.toFixed(2)} and ${bands[j].r.toFixed(2)}, line box ${line})`);
-      }
-    }
-    const out = readings[0].topsOut;
-    const radii = readings.map((a) => a.radius);
-    const ordered = radii.every((r, i) => i === 0 || (out ? radii[i - 1] > r : radii[i - 1] < r));
-    l.check("lines", out !== null && ordered, `arc label of ${name}: lines at radii ${JSON.stringify(radii.map((r) => Number(r.toFixed(2))))} do not run from the tops' side (${out ? "outermost" : "innermost"} first)`);
-    const lo = Math.min(...radii) - line / 2;
-    const hi = Math.max(...radii) + line / 2;
-    outcome.center_offset = Number(((lo + hi) / 2 - rm).toFixed(2));
-    l.check("centered", Math.abs((lo + hi) / 2 - rm) <= CENTER_TOLERANCE_PX, `arc label of ${name}: its lines cover ${lo.toFixed(2)}-${hi.toFixed(2)} px from the center, midpoint ${((lo + hi) / 2).toFixed(2)}, ring middle ${rm.toFixed(2)}`);
-    return;
-  }
-
-  // Radial lines, read in the frame of the first glyph's direction `d`
-  // (along) and `nv` (across, so the glyph tops point to -nv).
-  if (!meter) {
-    l.check("centered", false, `inconclusive: label of ${name}: no label font to measure its lines`);
-    return;
-  }
-  const g0 = lines[0].glyphs[0];
-  const len = Math.hypot(g0.end[0] - g0.start[0], g0.end[1] - g0.start[1]);
-  const d = [(g0.end[0] - g0.start[0]) / len, (g0.end[1] - g0.start[1]) / len];
-  const nv = [-d[1], d[0]];
-  const S = (p) => (p[0] - cScreen[0]) * d[0] + (p[1] - cScreen[1]) * d[1];
-  const T = (p) => (p[0] - cScreen[0]) * nv[0] + (p[1] - cScreen[1]) * nv[1];
-  // Each line's visible text: from its first glyph's start (an SVG glyph's
-  // own start; an HTML glyph's box center less half its width) along its
-  // laid-out width, its line box about its glyphs' mean offset.
-  const rects = lines.map((x) => {
-    const g = x.glyphs[0];
-    const s0 = g.exact ? S(g.start) : S(g.center) - meter.widthOf(g.ch || "") / 2;
-    const tc = x.glyphs.reduce((acc, h) => acc + T(h.center), 0) / x.glyphs.length;
-    return { s0, s1: s0 + meter.widthOf(x.text), t0: tc - line / 2, t1: tc + line / 2 };
   });
-  const sMid = (Math.min(...rects.map((r) => r.s0)) + Math.max(...rects.map((r) => r.s1))) / 2;
-  const tMid = (Math.min(...rects.map((r) => r.t0)) + Math.max(...rects.map((r) => r.t1))) / 2;
-  const block = [cScreen[0] + sMid * d[0] + tMid * nv[0], cScreen[1] + sMid * d[1] + tMid * nv[1]];
-  for (const [i, x] of lines.entries()) {
-    const g = x.glyphs[0];
-    const gl = Math.hypot(g.end[0] - g.start[0], g.end[1] - g.start[1]);
-    const dir = [(g.end[0] - g.start[0]) / gl, (g.end[1] - g.start[1]) / gl];
-    const a = axisVerdict(dir, block, cScreen);
-    if (i === 0) outcome.angle = Number(a.angle.toFixed(2));
-    const which = `line ${i + 1} of the radial label of ${name}`;
-    l.check("radial_reading", a.deviation <= AXIS_TOLERANCE_DEG, `${which} runs ${a.deviation.toFixed(2)} deg off the radius through the label's angle (${a.angle.toFixed(2)} deg)`);
-    l.check("radial_reading", readsAsRequired(a.angle, a.outward), `${which} at ${a.angle.toFixed(2)} deg reads ${a.outward ? "center to rim" : "rim to center"}`);
-    const r = rects[i];
-    l.check(
-      "shown_text",
-      rectInArea(area, cScreen, ring, d, nv, r.s0 + FIT_MARGIN_PX, r.s1 - FIT_MARGIN_PX, r.t0 + FIT_THICK_MARGIN_PX, r.t1 - FIT_THICK_MARGIN_PX),
-      `${which}: its visible text ${JSON.stringify(x.text)} does not fit its wedge`
-    );
-  }
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      l.check("lines", !linesOverlap(rects[i], rects[j], line), `radial label of ${name}: lines ${i + 1} and ${j + 1} overlap`);
-    }
-  }
-  const offsets = rects.map((r) => (r.t0 + r.t1) / 2);
-  l.check(
-    "lines",
-    offsets.every((t, i) => i === 0 || offsets[i - 1] < t),
-    `radial label of ${name}: lines at offsets ${JSON.stringify(offsets.map((t) => Number(t.toFixed(2))))} do not run from the tops' side`
-  );
-  // The range of distances the lines' visible text covers.
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const near = Math.min(...rects.map((r) => Math.hypot(clamp(0, r.s0, r.s1), clamp(0, r.t0, r.t1))));
-  const far = Math.max(...rects.flatMap((r) => [[r.s0, r.t0], [r.s0, r.t1], [r.s1, r.t0], [r.s1, r.t1]].map(([s, t]) => Math.hypot(s, t))));
-  outcome.center_offset = Number(((near + far) / 2 - rm).toFixed(2));
-  l.check("centered", Math.abs((near + far) / 2 - rm) <= CENTER_TOLERANCE_PX, `radial label of ${name}: its lines cover ${near.toFixed(2)}-${far.toFixed(2)} px from the center, midpoint ${((near + far) / 2).toFixed(2)}, ring middle ${rm.toFixed(2)}`);
 }
 
-async function measureLabels(scene, fixture, l, measured, outcomes) {
-  const { shown, marks } = measured;
-  const rect = scene.mounted.dial.getBoundingClientRect();
-  const cScreen = [rect.left + scene.size / 2, rect.top + scene.size / 2];
-  const cDial = [scene.size / 2, scene.size / 2];
-  const expectLabels = fixture.expect.labels || {};
-  const expectOrientations = fixture.expect.orientations || {};
-  const length = scene.grid.pixels.length;
-  const onTop = union([...marks.map((m) => m.mask), wedgeIconMask(scene, fixture)], length);
-  measured.hiddenLabels = [];
-
-  // Rings, from the outlines of their wedges and bars.
-  const ringRadii = new Map();
-  for (const w of shown) {
-    const ring = w.event.ring;
-    if (ring === null || ring === undefined) continue;
-    if (!ringRadii.has(ring)) ringRadii.set(ring, []);
-    ringRadii.get(ring).push(...paintedGeometry(w.el));
-  }
-  for (const [ring, els] of ringRadii) ringRadii.set(ring, outlineRadii(els, cScreen));
-
-  const exclusionEls = [
-    ...marks.flatMap((m) => [m.el, ...m.el.querySelectorAll("*")]).filter((e) => e instanceof SVGGeometryElement),
-    ...shown.filter((w) => w.event.zero_duration).flatMap((w) => paintedGeometry(w.el)),
-  ];
-
-  // The label font, from this card's first shown label, else an earlier
-  // card's.
-  for (const w of shown) {
-    const carriers = labelElements(w.el).flatMap(textCarriers);
-    if (carriers.length) {
-      labelFont = fontOf(carriers[0]);
-      break;
+// What is wrong with the names on a card, under *check* in the verdicts *l*.
+function measureNames({ root, dial }, fixture, l, check, judge) {
+  const r = dial.getBoundingClientRect();
+  const center = [r.left + r.width / 2, r.top + r.height / 2];
+  const { wedges } = inventory(root);
+  const pen = document.createElement("canvas").getContext("2d");
+  for (const wedge of fixture.expect.names || []) {
+    const shown = wedges.find((w) => titleOf(tooltipOf(w.el)) === wedge.title);
+    if (!shown) {
+      l.check(check, false, `no wedge for ${JSON.stringify(wedge.title)}`);
+      continue;
     }
-  }
-  // A shown label is measured in its own font, which follows its wedge's
-  // state (an in-progress label is bold); a hidden one in the first
-  // label's.
-  const meters = new Map();
-  const meterOf = (font) => {
-    if (!meters.has(font.css)) meters.set(font.css, widthMeter(font));
-    return meters.get(font.css);
-  };
-  try {
-    for (const w of shown) {
-      if (w.event.zero_duration) continue;
-      // The raw summary is the tooltip; the trimmed one names the wedge.
-      const summary = w.event.summary;
-      const name = JSON.stringify(summary);
-      const title = titleOf(summary);
-      const n = graphemes(title).length;
-      const els = labelElements(w.el);
-      const carriers = els.flatMap(textCarriers);
-      const isShown = carriers.length > 0;
-      const font = isShown ? fontOf(carriers[0]) : labelFont;
-      const meter = font ? meterOf(font) : null;
-      const ring = ringRadii.get(w.event.ring);
-      if (!ring || !Number.isFinite(ring[0])) {
-        l.check("shown_text", false, `inconclusive: no ring outline for ${name}`);
-        continue;
-      }
-      const rm = (ring[0] + ring[1]) / 2;
-      const painted = shapesOf(paintedGeometry(w.el));
-      if (painted.length === 0) {
-        l.check("shown_text", false, `inconclusive: ${name} paints no SVG geometry`);
-        continue;
-      }
-      const exclusions = shapesOf([
-        ...exclusionEls,
-        ...w.markers.flatMap((m) => [m, ...m.querySelectorAll("*")]).filter((e) => e instanceof SVGGeometryElement),
-      ]);
-      // Fit is judged in screen pixels.
-      const area = (x, y) =>
-        insideAny(painted, x, y) &&
-        !insideAny(exclusions, x, y) &&
-        !inWedgeIcon(scene.size, fixture, [x - cScreen[0], y - cScreen[1]]);
-      const [a0, a1] = w.span;
-      const scan = [a0 - 0.5, (a1 > a0 ? a1 : a0) + 0.5];
-
-      let radial = null;
-      let arc = null;
-      let choice = null;
-      let regime = null;
-      let radialFit = null;
-      // Per orientation: the fit of one line, the fit of 2 or more lines
-      // (optionally exactly `only` of them), and either.
-      const fitters = {};
-      let bestLines = null;
-      if (meter) {
-        radialFit = (text) => fitOf(area, cScreen, ring, scan[0], scan[1], meter.widthOf(text), font.line);
-        const arcWidth = arcFitter(area, cScreen, ring, scan[0], scan[1], font.line);
-        const mid = (((a0 + (a1 > a0 ? a1 : a0)) / 2) % 360 + 360) % 360;
-        const topsOut = mid < 90 || mid >= 270;
-        const either = (one, many) => (text) => {
-          const a = one(text);
-          if (a.sure) return a;
-          const b = many(text);
-          return { sure: b.sure, any: a.any || b.any };
-        };
-        fitters.radial = {
-          one: radialFit,
-          many: radialMultiFitter(area, cScreen, ring, scan[0], scan[1], font.line, meter.widthOf),
-        };
-        fitters.arc = {
-          one: (text) => arcWidth(meter.widthOf(text)),
-          many: arcMultiFitter(area, cScreen, ring, scan[0], scan[1], font.line, meter.widthOf, topsOut),
-        };
-        for (const f of Object.values(fitters)) f.either = either(f.one, f.many);
-        radial = bestCounts(summary, fitters.radial.either);
-        arc = bestCounts(summary, fitters.arc.either);
-        choice = chooseOrientation(radial, arc);
-        regime =
-          choice === "arc" || choice === "radial"
-            ? countRegime(choice === "arc" ? arc : radial, n)
-            : choice;
-        // Whether the chosen orientation's best text (read with sure fits)
-        // needs more than one line: "one", "wrapped" or "open".
-        if (choice === "arc" || choice === "radial") {
-          const counts = choice === "arc" ? arc : radial;
-          if (counts.sure > 0) {
-            const best = counts.sure === n ? titleOf(summary) : prefixText(titleOf(summary), counts.sure);
-            const single = fitters[choice].one(best);
-            bestLines = single.sure ? "one" : single.any ? "open" : "wrapped";
-          }
-        }
-      } else if (n === 0) {
-        radial = { sure: 0, any: 0 };
-        arc = { sure: 0, any: 0 };
-        choice = "hidden";
-        regime = "hidden";
-      }
-      const outcome = {
-        summary,
-        ring: w.event.ring,
-        choice,
-        regime,
-        radial,
-        arc,
-        shown: isShown,
-        orientation: null,
-        text: null,
-        angle: null,
-        center_offset: null,
-        best_lines: bestLines,
-        lines: null,
-      };
-      outcomes.push(outcome);
-      const wantLines = (fixture.expect.lines || {})[summary];
-      if (wantLines && bestLines !== wantLines) {
-        l.check("lines", false, `inconclusive: ${name} is built to need ${wantLines === "one" ? "one line" : "more than one line"} but measures ${bestLines}`);
-      }
-      const want = expectLabels[summary];
-      if (want && regime !== want) {
-        l.check(
-          want === "hidden" ? "no_label" : "shown_text",
-          false,
-          `inconclusive: ${name} is built to be ${want} but measures ${regime} (${choice})`
-        );
-      }
-      const wantOrientation = expectOrientations[summary];
-      if (wantOrientation && choice !== wantOrientation) {
-        l.check("shown_text", false, `inconclusive: ${name} is built to be ${wantOrientation} but measures ${choice}`);
-      }
-
-      if (!isShown) {
-        if (choice === null) {
-          l.check("shown_text", false, `inconclusive: no label font for ${name} (no label shown yet)`);
-        } else {
-          const best = Math.max(radial.sure, arc.sure);
-          l.check("shown_text", best === 0, `${name} hides its label although its best text shows ${best} characters (radial ${radial.sure}, arc ${arc.sure})`);
-          if (choice === "hidden") l.check("no_label", true, "");
-        }
-        // Hovering over the wedge where no "+N" mark or in-wedge icon
-        // covers it.
-        for (const i of scene.samples(w.mask, onTop, HOVER_SAMPLES)) {
-          const { x, y } = scene.screenPoint(i);
-          const top = scene.mounted.root.elementsFromPoint(x, y)[0];
-          const tip = top ? tooltipAt(top) : null;
-          l.check("no_label", tip === summary, `hover on label-less ${name} at ${x},${y} shows ${JSON.stringify(tip)}`);
-        }
-        measured.hiddenLabels.push(summary);
-        continue;
-      }
-
-      // A shown label.
-      if (n === 0) {
-        l.check("no_label", false, `a label is shown for the empty title ${name}`);
-        continue;
-      }
-      if (w.label.count === 0) {
-        l.check("shown_text", false, `label of ${name} is shown but paints nothing`);
-        continue;
-      }
-      const items = labelGlyphs(els);
-      const glyphs = items.filter((g) => !g.space);
-      const orientation = glyphs.length ? glyphOrientation(glyphs[0], cScreen) : null;
-      outcome.orientation = orientation;
-      if (orientation === null) {
-        l.check("shown_text", false, `inconclusive: label of ${name}: no glyph to read its orientation from`);
-        continue;
-      }
-      // A label of more than one line is read line by line (groupLines); its
-      // shown text is its lines joined by single spaces.
-      const lines = groupLines(items, cScreen, orientation, font ? font.line : LABEL_LINE_PX);
-      outcome.lines = lines.map((x) => x.text);
-      const multi = lines.length >= 2;
-      if (multi && carriers.some(clipsText)) {
-        l.check("lines", false, `inconclusive: label of ${name}: a line of ${JSON.stringify(outcome.lines)} is clipped by CSS, so its visible text is not its DOM text`);
-        continue;
-      }
-      const text = multi ? lines.map((x) => x.text).join(" ") : shownLabelText(els, meter);
-      outcome.text = text;
-      const form = shownForm(summary, text);
-      const k = form.kind === "other" ? 0 : form.chars;
-
-      // What is shown, and which way.
-      if (choice === "hidden") {
-        l.check("no_label", false, `label of ${name} is shown as ${JSON.stringify(text)} although neither orientation's best text fits`);
-      }
-      if (form.kind === "other" || (form.kind === "truncated" && form.chars < LABEL_MIN_PREFIX)) {
-        l.check("shown_text", false, `label of ${name} shows ${JSON.stringify(text)}, not the title or 3+ characters plus …`);
-      }
-      if (choice === "arc" || choice === "radial") {
-        l.check(
-          "shown_text",
-          orientation === choice,
-          `label of ${name} is ${orientation} although its ${choice} best text shows more (radial ${radial.sure}-${radial.any}, arc ${arc.sure}-${arc.any} characters)`
-        );
-      }
-      if (radial && arc) {
-        const own = orientation === "arc" ? arc : radial;
-        l.check(
-          "shown_text",
-          k >= own.sure && k <= own.any,
-          `label of ${name} shows ${JSON.stringify(text)} (${k} characters) although its best ${orientation} text shows ${own.sure}-${own.any}`
-        );
-      }
-
-      if (multi) {
-        checkLines({ l, name, lines, orientation, text, form, cScreen, ring, rm, area, font, meter, fitters, outcome });
-        continue;
-      }
-
-      if (orientation === "arc") {
-        // On its circle, upright; its visible text fits; its circle on the
-        // ring's middle radius.
-        const a = arcReading(glyphs, cScreen);
-        outcome.angle = a.angle === null ? null : Number(a.angle.toFixed(2));
-        outcome.center_offset = Number((a.radius - rm).toFixed(2));
-        l.check("arc_reading", a.spread <= ARC_RADIUS_TOLERANCE_PX, `arc label of ${name}: glyph centers ${(2 * a.spread).toFixed(2)} px apart in radius (circle ${a.radius.toFixed(2)})`);
-        l.check(
-          "arc_reading",
-          arcReadsAsRequired(a.angle, a.topsOut, a.clockwise),
-          `arc label of ${name} at ${a.angle === null ? "?" : a.angle.toFixed(2)} deg: tops ${a.topsOut === null ? "mixed" : a.topsOut ? "out" : "in"}, ${a.clockwise === null ? "mixed" : a.clockwise ? "clockwise" : "counter-clockwise"}`
-        );
-        if (a.clockwise === null) {
-          l.check("shown_text", false, `arc label of ${name}: its glyphs run both ways`);
-        } else {
-          const band = arcBandFits(
-            area, cScreen, ring, a.from, a.to, a.clockwise, a.radius,
-            Math.max(0.01, font.line - 2 * FIT_THICK_MARGIN_PX)
-          );
-          l.check("shown_text", band.fits, `arc label of ${name}: its visible text (${band.span.toFixed(2)} deg at radius ${a.radius.toFixed(2)}) does not fit its wedge`);
-        }
-        l.check("centered", Math.abs(a.radius - rm) <= CENTER_TOLERANCE_PX, `arc label of ${name}: circle ${a.radius.toFixed(2)} px from the center, ring middle ${rm.toFixed(2)} (ring ${ring[0].toFixed(2)}-${ring[1].toFixed(2)})`);
-        continue;
-      }
-
-      // A radial label: its text fits.
-      if (radialFit && form.kind !== "other") {
-        l.check("shown_text", radialFit(text).any, `label of ${name} shows ${JSON.stringify(text)}, which does not fit centered`);
-      }
-      // The axis, per text carrier.
-      const data = w.label.data;
-      let peak = 0;
-      for (let p = 3; p < data.length; p += 4) peak = Math.max(peak, data[p]);
-      const threshold = Math.max(ALPHA_FLOOR, peak / 2);
-      const ink = [];
-      for (let p = 0; p < data.length / 4; p++) {
-        if (data[p * 4 + 3] > threshold) {
-          ink.push([(p % scene.size) + 0.5, Math.floor(p / scene.size) + 0.5]);
-        }
-      }
-      const dirs = carriers.map(runDirection);
-      if (ink.length === 0 || dirs.some((d) => d === null)) {
-        l.check("radial_reading", false, `inconclusive: label of ${name}: no ink or no transform to read`);
-        continue;
-      }
-      const d = dirs[0];
-      let smin = Infinity;
-      let smax = -Infinity;
-      let tmin = Infinity;
-      let tmax = -Infinity;
-      for (const [x, y] of ink) {
-        const s = (x - cDial[0]) * d[0] + (y - cDial[1]) * d[1];
-        const t = -(x - cDial[0]) * d[1] + (y - cDial[1]) * d[0];
-        smin = Math.min(smin, s);
-        smax = Math.max(smax, s);
-        tmin = Math.min(tmin, t);
-        tmax = Math.max(tmax, t);
-      }
-      const sm = (smin + smax) / 2;
-      const tm = (tmin + tmax) / 2;
-      const mid = [cDial[0] + sm * d[0] - tm * d[1], cDial[1] + sm * d[1] + tm * d[0]];
-      for (const [i, dir] of dirs.entries()) {
-        const a = axisVerdict(dir, mid, cDial);
-        if (i === 0) outcome.angle = Number(a.angle.toFixed(2));
-        l.check("radial_reading", a.deviation <= AXIS_TOLERANCE_DEG, `label of ${name} runs ${a.deviation.toFixed(2)} deg off the radius (at ${a.angle.toFixed(2)} deg)`);
-        l.check("radial_reading", readsAsRequired(a.angle, a.outward), `label of ${name} at ${a.angle.toFixed(2)} deg reads ${a.outward ? "center to rim" : "rim to center"}`);
-      }
-
-      // The visible text's midpoint along the axis: from its start (the first
-      // painted glyph, less that glyph's lead in the rasterizer) half its
-      // laid-out width along the reading direction.
-      if (!meter || form.kind === "other") {
-        l.check("centered", false, `inconclusive: label of ${name}: no width for ${JSON.stringify(text)}`);
-        continue;
-      }
-      const textMid = Math.abs(smin - (await meter.leadOf(text)) + meter.widthOf(text) / 2);
-      const offset = textMid - rm;
-      outcome.center_offset = Number(offset.toFixed(2));
-      l.check("centered", Math.abs(offset) <= CENTER_TOLERANCE_PX, `label of ${name}: visible text midpoint ${textMid.toFixed(2)} px from the center, ring middle ${rm.toFixed(2)} (ring ${ring[0].toFixed(2)}-${ring[1].toFixed(2)})`);
-    }
-  } finally {
-    for (const m of meters.values()) m.remove();
-  }
-}
-
-// Pressing a label-less wedge where no "+N" mark covers it leaves its full
-// summary visible (a blank title has nothing to show).
-async function pressLabels(tag, fixture, width, l, hidden) {
-  for (const summary of hidden) {
-    const title = titleOf(summary);
-    if (title === "") continue;
-    const mounted = await mount(tag, fixture, width);
-    let scene = null;
-    try {
-      if (!mounted.dial) {
-        l.check("no_label", false, "inconclusive: no dial on remount");
-        continue;
-      }
-      scene = new Scene(mounted, Math.round(mounted.dial.getBoundingClientRect().width));
-      const inv = inventory(mounted.root);
-      const el = (inv.wedges.find((w) => w.summary === summary.trim()) || {}).el;
-      if (!el) {
-        l.check("no_label", false, `press: no wedge for ${JSON.stringify(summary)}`);
-        continue;
-      }
-      const mask = await scene.render(wedgeMarks({ el, markers: [...el.querySelectorAll(".continues")] }));
-      const [i] = scene.samples(mask, await coversOf(scene, fixture, inv), 1);
-      if (i === undefined) {
-        l.check("no_label", false, `press: ${JSON.stringify(summary)} paints nothing that no "+N" mark or in-wedge icon covers`);
-        continue;
-      }
-      const { x, y } = scene.screenPoint(i);
-      const top = mounted.root.elementsFromPoint(x, y)[0];
-      for (const type of ["pointerdown", "pointerup", "click"]) {
-        const Ctor = type === "click" ? MouseEvent : PointerEvent;
-        top.dispatchEvent(new Ctor(type, { bubbles: true, composed: true, clientX: x, clientY: y }));
-      }
-      if (mounted.el.updateComplete) await mounted.el.updateComplete;
-      await tick();
-      const texts = visibleText(mounted.root);
-      l.check("no_label", texts.some((t) => t.includes(title)), `press on label-less ${JSON.stringify(summary)} leaves it hidden`);
-    } finally {
-      if (scene) scene.cleanup();
-      mounted.remove();
-    }
+    const { fontFamily } = getComputedStyle(shown.el);
+    const widthOf = (text, size) => {
+      pen.font = `${wedge.active ? 700 : 500} ${size}px ${fontFamily}`;
+      return pen.measureText(text).width;
+    };
+    const found = judge(wedge, nameLines(shown.el, center, widthOf), widthOf);
+    l.check(check, found.failures.length === 0, `${JSON.stringify(wedge.title)} (${found.shown}) ${found.failures.join(", ")}`);
   }
 }

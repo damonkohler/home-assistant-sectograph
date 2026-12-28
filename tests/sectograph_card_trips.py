@@ -329,6 +329,20 @@ def trips_of(
     return out
 
 
+# An icon in its wedge is this wide, level, its middle this far inside the
+# rings' outer edge, which lies 64 px inside the dial's.
+WEDGE_ICON_PX = 10
+WEDGE_ICON_IN_PX = 10
+RINGS_IN_PX = 64
+
+
+def wedge_icon_middle(half: float, degrees: float) -> tuple[float, float]:
+    """The middle of an icon in a wedge whose middle angle is *degrees*, in
+    px from the center of a dial of radius *half* (y down)."""
+    r, a = half - RINGS_IN_PX - WEDGE_ICON_IN_PX, math.radians(degrees)
+    return r * math.sin(a), -r * math.cos(a)
+
+
 def wedge_places(
     shown: Sequence[Trip], width: int = DIAL_PX
 ) -> list[float | None]:
@@ -336,20 +350,21 @@ def wedge_places(
     in its wedge on a dial *width* px across, or ``None`` when it stays in the
     gutter.
 
-    The 12 px box is centered on the wedge's middle angle, its outer side 1 px
-    inside the ring band, which ends 64 px inside the dial's edge. Its inner
-    corners, r px out, are r sin h - 6 cos h from the wedge's sides, h either
-    side of the middle, and must be 1 px. Two boxes overlap when their middles
-    are less than twice atan(6 / r) apart."""
-    r = width / 2 - 64 - 1 - 12
-    apart = 2 * math.degrees(math.atan2(6, r))
+    A circle as wide as the icon around its middle keeps 2 px from the wedge's
+    sides, h either side of its middle angle. The icon's box, which stays
+    level, overlaps none placed before it, by leave time."""
+    r = width / 2 - RINGS_IN_PX - WEDGE_ICON_IN_PX
+    placed: list[tuple[float, float]] = []
     out: list[float | None] = [None] * len(shown)
     for k in sorted(range(len(shown)), key=lambda k: (shown[k].leave, k)):
         trip = shown[k]
         h = math.radians(trip.middle - trip.anchor)
-        fits = h >= math.pi / 2 or r * math.sin(h) - 6 * math.cos(h) >= 1
-        gaps = [abs(trip.middle - at) for at in out if at is not None]
-        if fits and all(min(g, 360 - g) >= apart for g in gaps):
+        room = r if h >= math.pi / 2 else r * math.sin(h)
+        x, y = wedge_icon_middle(width / 2, trip.middle)
+        if room >= WEDGE_ICON_PX / 2 + 2 and all(
+            max(abs(x - px), abs(y - py)) >= WEDGE_ICON_PX for px, py in placed
+        ):
+            placed.append((x, y))
             out[k] = trip.middle
     return out
 

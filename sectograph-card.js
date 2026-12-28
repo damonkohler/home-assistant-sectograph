@@ -16,10 +16,10 @@
 
 // Lit 3.3.3 core, vendored next to the card (docs/drawing-rules.md
 // "Vendored Lit").
-import { LitElement, html, svg, css } from "./lit-core-3.3.3.min.js";
+import { LitElement, html, svg, css, unsafeCSS } from "./lit-core-3.3.3.min.js";
 
 // The card's version, written as the tag of its release.
-const VERSION = "v1.0.0";
+const VERSION = "v1.1.0";
 
 // 24 hours of absolute time.
 const DAY_MS = 8.64e7;
@@ -37,7 +37,7 @@ const REFRESH_MS = 14 * 60000;
 const ROLLOVER_GRACE_MS = 60000;
 
 // The entity whose `next_rising` and `next_setting` place the sun markers,
-// and whose `next_dawn` and `next_dusk` add the rim's twilight.
+// and whose `next_dawn` and `next_dusk` give the line's twilight.
 const SUN_ENTITY = "sun.sun";
 
 // The sun markers' icons: Material Design Icons by Pictogrammers (Apache
@@ -78,12 +78,17 @@ const SUN_ICONS = {
 };
 const SUN_ICON_PX = 14;
 
-// The gutter: the outermost band of the dial, this wide, in the dial's own
-// dark color (--dark) with no rim color. The edge icons (sun, alarm and the
-// travel icons that don't sit in their wedges) sit in it, centered across it
-// (EDGE_ICON_INSET_PX in from the dial's edge), so nothing colored is ever
-// behind them. Everything else on the dial (the rim, the ticks, the numerals,
-// the rings and the hour hand) lies inward of it.
+// The dial's surface: a radial gradient from DIAL_CENTER to DIAL_EDGE, in
+// every theme.
+const DIAL_CENTER = "#23252c";
+const DIAL_EDGE = "#141519";
+
+// The gutter: the outermost band of the dial, this wide, which shows nothing
+// but the dial's surface and the edge icons (sun, alarm, the travel icons that
+// don't sit in their wedges, and the weather marks), centered across it
+// (EDGE_ICON_INSET_PX in from the dial's edge). Everything else on the dial
+// (the day and night line, the weather graphs, the numbers, the rings and the
+// hand) lies inward of it.
 const GUTTER_PX = 20;
 const EDGE_ICON_INSET_PX = (GUTTER_PX - SUN_ICON_PX) / 2;
 
@@ -157,15 +162,16 @@ const TRAVEL_MODE_ICONS = new Map([
   ["bicycle", "mdi:bicycle"],
 ]);
 const GENERIC_TRAVEL_ICON = "mdi:map-marker-path";
-// An icon in its wedge lies WEDGE_ICON_INSET_PX inside the wedge's outer edge
-// and at least WEDGE_ICON_CLEAR_PX from its sides (see layoutWedgeIcons). It
-// has no background: its color (--travel) is 3.5:1 against the wedge (--transit
-// at 0.7 over the dial) and at least 4.5:1 against every event over the wedge
-// (EVENT_PALETTE, in any state). Over white (a current event's glow, the
-// outline of an arrowhead) and where trips' wedges overlap it may be fainter.
-const WEDGE_ICON_PX = 12;
-const WEDGE_ICON_INSET_PX = 1;
-const WEDGE_ICON_CLEAR_PX = 1;
+// An icon in its wedge is level. Its middle lies WEDGE_ICON_IN_PX inside the
+// wedge's outer edge, and a circle as wide as the icon around it keeps
+// WEDGE_ICON_CLEAR_PX from the wedge's sides (see layoutWedgeIcons). It has no
+// background: its color (--travel) is 3.4:1 against a trip's wedge (--transit)
+// and at least 3.8:1 against every event over the wedge (EVENT_PALETTE). Over
+// white (a current event's outline, the edge of a bar or an arrowhead) it may be
+// fainter.
+const WEDGE_ICON_PX = 10;
+const WEDGE_ICON_IN_PX = 10;
+const WEDGE_ICON_CLEAR_PX = 2;
 const TRAVEL_ICON_PX = 14;
 // A travel icon moved off a sun icon stops with this gap between their
 // boxes, under the 1 px the move may leave (see layoutTravelIcons).
@@ -202,54 +208,68 @@ const ALARM_TIME = /^(?:\d{4}-\d{2}-\d{2} )?(\d{2}):(\d{2}):(\d{2})$/;
 // setters give for a time inside it (see alarmTimeOnDay).
 const GAP_SEARCH_MS = 3 * 3600000;
 
-// The rim (the sky band): a band this wide just inside the gutter, under
-// the tick marks, which lie wholly within it, and clear of the hour
-// numerals, which start NUMERAL_GAP_PX inward of it (see markings).
-const SKY_BAND_PX = 18;
-const NUMERAL_GAP_PX = 2;
-// The rim's colors: a warm dark gold by day (HSL hue 41) and a dark navy by
-// night. WCAG contrast, computed from these values: day against night
-// 3.29:1; on the day color the white hour tick (#eee) 4.59:1 and the grey
-// quarter tick (#ccc) 3.31:1; on the night color both more than 10:1. The
-// twilight between the two is a mix in gamma-encoded sRGB, and such a mix
-// is never lighter than its lighter end, so the day color is the worst
-// case for the ticks. A lighter day color would drop the grey ticks under
-// 3:1. The edge icons sit in the gutter, on the dial's dark color, so no
-// rim color is ever behind them.
-const RIM_DAY = "#8c6410";
-const RIM_NIGHT = "#121830";
+// The day and night line (see skyLine): LINE_PX wide with round ends, on the
+// circle LINE_INSET_PX in from the dial's edge. Gold by day and indigo by
+// night, 4.2:1 apart; the indigo is 2.2:1 against the dial there. Without a
+// usable dawn and dusk the two meet at sunrise and sunset, LINE_GAP_PX apart.
+const LINE_PX = 5;
+const LINE_INSET_PX = GUTTER_PX + 3;
+const LINE_GAP_PX = 2;
+const DAY_COLOR = "#f0b445";
+const NIGHT_COLOR = "#3a4aa0";
+// Each twilight is a gap in the line with a dim gold dot in its middle, where
+// that leaves TWILIGHT_CLEAR_PX or more either side of the dot.
+const TWILIGHT_COLOR = "#836630";
+const TWILIGHT_DOT_PX = 3;
+const TWILIGHT_CLEAR_PX = 2;
 
-// The weather graphs (see weatherFills): with a usable hourly forecast (see
-// forecastHours), the sky band's outer third stays the day/night stripe (the
-// rim, which still spans the whole band beneath), and its inner two thirds
-// are the weather band. From the band's middle each hour fills COLDEST_PX to
-// WARMEST_PX outward by its temperature, and up to GRAPH_PX inward by its
-// chance of precipitation. The rest of the band shows the dial's dark color
-// (--dark), DIAL_DARK here. The outermost px of the band is always dark: at
-// 15 to 22 °C the temperature color is an olive yellow that would look like
-// part of the day stripe if the two touched.
-const GRAPH_PX = SKY_BAND_PX / 3;
+// The hand (see hand): HAND_PX wide with an edge as dark as the dial's own,
+// from the ring around the center to a dot on the line's circle. The dot and
+// its edge end where the gutter begins.
+const HAND_PX = 2;
+const HAND_EDGE_PX = 1;
+const HAND_DOT_PX = 4.6;
+const HAND_DOT_EDGE_PX = 0.7;
+
+// The weather graphs (see weatherGraphs), inward of the line: from the circle
+// GRAPH_INSET_PX in from the dial's edge the temperature reaches COLDEST_PX to
+// WARMEST_PX outward, which leaves a dark px or more beside the line, and the
+// chance of precipitation up to RAIN_PX inward.
+const GRAPH_INSET_PX = GUTTER_PX + 12;
 const COLDEST_PX = 1;
-const WARMEST_PX = GRAPH_PX - 1;
-const DIAL_DARK = [0x25, 0x25, 0x26];
+const WARMEST_PX = 5;
+const RAIN_PX = 6;
+// Between the middles of two hours a graph goes from one value to the other in
+// this many steps.
+const EASE_STEPS = 10;
+// A part of the temperature graph runs this far on under the next one, so
+// that no seam shows between the two.
+const GRAPH_LAP_DEG = 0.2;
 const HOUR_MS = 3600000;
 // Temperature: the HSL hue falls linearly from COLD_HUE (blue) at COLD_C
 // and below to 0 (red) at HOT_C and above, at TEMPERATURE_SATURATION, with
-// the lightness that gives a WCAG relative luminance of
-// TEMPERATURE_LUMINANCE whatever the hue. The quarter ticks (#ccc, 0.604)
-// reach 3:1 on a color up to 0.168, so they reach 4.1:1 on every
-// temperature color, and each is 2.4:1 against the gutter.
+// the lightness that gives it the WCAG relative luminance that
+// TEMPERATURE_LUMINANCE holds for some temperatures, linear between them.
+// Yellow looks strong only when it is light, and red only when it is not. All
+// of them are at least 3.8:1 against the dial.
 const COLD_C = -10;
 const HOT_C = 30;
 const COLD_HUE = 240;
-const TEMPERATURE_SATURATION = 0.7;
-const TEMPERATURE_LUMINANCE = 0.11;
-// Precipitation: a mix in gamma-encoded sRGB from the dark color at 0 %
-// to RAIN_FULL at 100 %. Every channel rises with the chance, so the
-// contrast against the gutter does too. RAIN_FULL (#36709a) has a
-// relative luminance of 0.147: 2.9:1 against the gutter (2:1 needs 0.087)
-// and 3.3:1 under a quarter tick, 4.6:1 under an hour tick (#eee).
-const RAIN_FULL = [0x36, 0x70, 0x9a];
+const TEMPERATURE_SATURATION = 0.72;
+const TEMPERATURE_LUMINANCE = [
+  [-10, 0.18],
+  [3, 0.18],
+  [10, 0.36],
+  [20, 0.44],
+  [30, 0.21],
+];
+// Its color changes over at most this many degrees Celsius between two stops of
+// a gradient, or over 1 / GRAPH_MAX_STOPS of the change.
+const GRAPH_STOP_C = 2;
+const GRAPH_MAX_STOPS = 16;
+// Precipitation: one blue, 6.1:1 against the dial and at least 1.5:1 against
+// every temperature color up to 3 °C, the only ones of a hue like it.
+const RAIN_COLOR = "#4b9fe0";
 
 // The weather marks (see weatherMarks): every MARK_EVERY_HOURS hours from
 // 00:00, a forecast hour that has not ended shows its condition's icon and
@@ -510,75 +530,80 @@ const LIVENESS_MS = 30 * 60000;
 // because the connection dropped.
 const ERR_CONNECTION_LOST = 3;
 
-// Timed events take these fills (see assignPalette). Each is dark enough for
-// white labels to reach 4.5:1 at the upcoming opacity (0.8) over the dial,
-// every pair is at least 50 degrees of hue apart in every treatment, and
-// none is within 40 degrees of the orange transit wedge (--transit, hue 33).
-// Six fills are enough: an event never has more than five neighbors that
-// were colored before it (see assignPalette).
+// Timed events take these colors (see assignPalette): each `color` at the
+// ring's outer edge, blending into the darker `inner` at its inner edge. White
+// names reach 4.7:1 or more on both, and each `color` is at least 3:1 against
+// the dial. Every pair is at least 37 degrees of hue apart, and none is within
+// 40 degrees of the trips' orange-brown (--transit, hue 32). Six are enough: an
+// event never has more than five neighbors that were colored before it (see
+// assignPalette).
 const EVENT_PALETTE = [
-  "hsl(240 60% 45%)", // blue
-  "hsl(294 60% 36%)", // violet
-  "hsl(348 65% 38%)", // crimson
-  "hsl(78 70% 22%)", // olive
-  "hsl(132 65% 26%)", // green
-  "hsl(186 80% 24%)", // teal
+  { color: "#4f5fe8", inner: "#4451bb" }, // blue
+  { color: "#9f42e9", inner: "#813abc" }, // violet
+  { color: "#db2753", inner: "#b02549" }, // crimson
+  { color: "#687b1e", inner: "#576620" }, // olive
+  { color: "#208352", inner: "#206c48" }, // green
+  { color: "#127f8f", inner: "#156977" }, // teal
 ];
 
 // Overlapping events move into concentric rings, at most this many.
 const RING_CAP = 4;
 
-// The dial geometry, in CSS pixels. The rings fill the band between the
-// center time display (90 px across) and the hour numerals (which start
-// GUTTER_PX + SKY_BAND_PX + NUMERAL_GAP_PX, 40 px, in from the dial's edge,
-// and whose glyphs come within about 60 px of it), whatever the dial's
-// size.
+// The dial geometry, in CSS pixels, whatever the dial's size. The rings fill
+// the band between the center (a disc with the day's ring around it, 90 px
+// across together) and the numbers, whose middles lie on the circle
+// NUMBER_INSET_PX in from the dial's edge.
 const DIAL_MAX_PX = 380;
-const NUMERAL_CLEARANCE_PX = GUTTER_PX + 44;
+const NUMBER_INSET_PX = 51;
+const NUMBER_CLEARANCE_PX = GUTTER_PX + 44;
+const CENTER_PX = 45;
+const DAY_RING_PX = 3;
 const CENTER_CLEARANCE_PX = 50;
 const RING_GAP_PX = 2;
-// Labels: one to LABEL_MAX_LINES lines of text, along the radius or along
-// the arc, LABEL_FONT_PX on line boxes LABEL_LINE_PX tall and as far apart
-// (the .label and .label-arc styles), centered on its ring's middle
-// radius. A label shows its whole summary, else at least LABEL_MIN_CHARS
-// characters before an ellipsis, else nothing (see labelLayout).
-const LABEL_FONT_PX = 12;
-const LABEL_LINE_PX = 15;
-const LABEL_MIN_CHARS = 3;
-const LABEL_MAX_LINES = 6;
+// Wedges have corners of this radius, less on a small one (see wedgePath),
+// and two that meet are WEDGE_GAP_PX apart, unless that would leave one
+// narrower than WEDGE_KEEP_PX at its outer edge (see gapWedges).
+const CORNER_PX = 8;
+const WEDGE_GAP_PX = 2;
+const WEDGE_KEEP_PX = 2;
+// The dark edge of a wedge that lies on a trip (see cutout).
+const CUTOUT_PX = 1;
+// The white outline of an event in progress, inside its edge, or outside it
+// on a wedge narrower than OUTLINE_ROOM_PX at its outer edge.
+const OUTLINE_PX = 1.5;
+const OUTLINE_ROOM_PX = 6;
+// The sizes of an event's name (see nameLayout), the smallest first: the height
+// of the text and of a line of it, and how far the lines keep from the wedge's
+// inner and outer edge (`ends`) and from its sides.
+const NAME_SIZES = [
+  { px: 8, line: 9.5, ends: 2.5, sides: 1.5 },
+  { px: 9, line: 10.5, ends: 2.5, sides: 1.5 },
+  { px: 10, line: 12, ends: 4, sides: 2 },
+  { px: 11, line: 13, ends: 4, sides: 2 },
+  { px: 12, line: 14, ends: 4, sides: 2 },
+];
+// A level name has at most LEVEL_LINES lines, any other NAME_LINES. A cut name
+// shows at least NAME_MIN_CHARS characters before its ellipsis.
+const LEVEL_LINES = 3;
+const NAME_LINES = 6;
+const NAME_MIN_CHARS = 3;
 const ELLIPSIS = "…";
-// A label of several lines is tried at angles this far apart or closer.
-const LABEL_BLOCK_STEP_DEG = 0.25;
-// An arc label's line box keeps this far clear of its ring's edges, its
-// wedge's edges and what it avoids, and spans at most ARC_MAX_DEG.
-const ARC_CLEAR_PX = 0.75;
-const ARC_MAX_DEG = 180;
-// The lines of an arc label are tried this much further apart at a time.
-const ARC_SPREAD_STEP_PX = 1;
-// Three or more arc lines are also placed on circles this far apart at a
-// time (see arcBlock): the outermost and innermost ARC_SPREAD_STEP_PX
-// further apart, and each line between them further in.
-const ARC_LATTICE_PX = ARC_SPREAD_STEP_PX / 2;
-// An angle is skipped there when one of this many nearer angles has at
-// least as much room on every circle of that lattice.
-const ARC_COVER_ANGLES = 16;
-// A title is cut to this many characters before it is laid out: more than
-// any label could show (six lines of half a 126 px circle), so a long
-// summary costs no more to lay out.
-const LABEL_MAX_CHARS = 1000;
-// Just below 90, 180, 270 or 360 degrees, a label's angle is taken as the
-// turn itself, so its side never rounds to the other one.
-const SIDE_SNAP_DEG = 0.02;
-// Where nothing is laid out (a card not in the page), a character of a
-// label or a weather mark's temperature is taken to be this many ems wide
-// (see textMeter).
+// Places for a name are tried this far apart.
+const NAME_STEP_PX = 0.5;
+const NAME_STEP_DEG = 0.5;
+// A title is cut to this many characters before it is laid out, more than any
+// wedge has room for, so a long summary costs no more.
+const NAME_MAX_CHARS = 1000;
+// Just below a quarter turn, a name's angle is taken as the turn itself.
+const TURN_SNAP_DEG = 0.02;
+// Text is measured at this height (see textWidths).
+const METER_PX = 12;
+// The places where a word may be cut are measured this many at a time, and for
+// this many words.
+const CUT_STEP = 8;
+// Where nothing is laid out (a card not in the page), a character is taken to
+// be this many ems wide.
 const TEXT_EM_ESTIMATE = 0.55;
-// A label's angle is searched this finely, then refined around the best.
-const LABEL_STEP_DEG = 0.05;
-const LABEL_REFINE_ROUNDS = 3;
-// The label box (or an arc label's room) runs this far past its text, so
-// the text is never clipped.
-const LABEL_SLACK_PX = 1;
 // A wedge is at least this wide at its ring's inner edge, where the room
 // beside it allows (see ringWedges).
 const MIN_WEDGE_ARC_PX = 2;
@@ -591,8 +616,8 @@ const PIN_CLEARANCE_PX = 1;
 // its band beyond this share of the band's width, and those bars shrink
 // into the part within it (see splitBand).
 const SPLIT_SHARE = 2 / 3;
-// A wedge edge cut along a bar is drawn through this many steps.
-const CUT_STEPS = 16;
+// The light edge of bars and arrowheads, half of it outside their color.
+const MARK_EDGE_PX = 1.5;
 // The "+N" mark of an overflow stretch is a disc of at most this radius.
 const MARK_RADIUS_PX = 9;
 
@@ -911,61 +936,179 @@ const hexColor = (channels) =>
     )
     .join("");
 
+// The relative luminance of the temperature graph's color for `celsius`
+// (within COLD_C to HOT_C; see TEMPERATURE_LUMINANCE).
+function temperatureLuminance(celsius) {
+  const k = TEMPERATURE_LUMINANCE.findIndex(([at]) => celsius <= at);
+  if (k <= 0) return TEMPERATURE_LUMINANCE[0][1];
+  const [[c0, l0], [c1, l1]] = TEMPERATURE_LUMINANCE.slice(k - 1, k + 1);
+  return l0 + ((l1 - l0) * (celsius - c0)) / (c1 - c0);
+}
+
 // The temperature graph's color for `celsius` (see COLD_C): the
 // lightness is found by bisection, since luminance rises with it.
 function temperatureColor(celsius) {
-  const share =
-    (Math.min(HOT_C, Math.max(COLD_C, celsius)) - COLD_C) / (HOT_C - COLD_C);
-  const hue = COLD_HUE * (1 - share);
+  const shown = Math.min(HOT_C, Math.max(COLD_C, celsius));
+  const hue = COLD_HUE * (1 - (shown - COLD_C) / (HOT_C - COLD_C));
+  const target = temperatureLuminance(shown);
   let [low, high] = [0, 1];
   for (let k = 0; k < 24; k++) {
     const mid = (low + high) / 2;
     const lum = luminance(hslChannels(hue, TEMPERATURE_SATURATION, mid));
-    if (lum < TEMPERATURE_LUMINANCE) low = mid;
+    if (lum < target) low = mid;
     else high = mid;
   }
   return hexColor(hslChannels(hue, TEMPERATURE_SATURATION, (low + high) / 2));
 }
 
-// The precipitation graph's color for a `chance` of 0-100 % (see
-// RAIN_FULL): exactly the dark color at 0 %.
-function precipitationColor(chance) {
-  const share = chance / 100;
-  return hexColor(DIAL_DARK.map((d, k) => d + (RAIN_FULL[k] - d) * share));
-}
-
-// What the weather graphs of `hours` (in order of start, see forecastHours)
-// fill: for each value one { a0, a1, from, to, color }, the hour's arc and the
-// px it reaches, outward positive, from the weather band's middle. A
-// temperature's width is its place between the lowest and highest one shown,
-// WARMEST_PX when they are equal; a chance's is its share of 100 %. A missing
-// value and a chance of 0 % fill nothing. Each hour spans the wall-clock hour
-// from its start, or less when the next one starts sooner. When two start at
-// the same time (a fall-back day's repeated hour), only the later one shows.
-function weatherFills(hours) {
+// The dial arcs of `hours` (in order of start, see forecastHours), each hour
+// with its `a0` to `a1`: the wall-clock hour from its start, or less when the
+// next one starts sooner. When two start at the same time (a fall-back day's
+// repeated hour), only the later one shows.
+function hourArcs(hours) {
   const shown = [
     ...new Map(hours.map((hour) => [angleOf(new Date(hour.start)), hour])),
   ];
-  const temperatures = shown
-    .map(([, hour]) => hour.temperature)
-    .filter((celsius) => celsius !== null);
-  const low = Math.min(...temperatures);
-  const high = Math.max(...temperatures);
-  return shown.flatMap(([a0, { temperature, chance }], k) => {
+  return shown.map(([a0, hour], k) => {
     const next = k + 1 < shown.length ? shown[k + 1][0] : 360;
-    const arc = { a0, a1: Math.min(a0 + 15, next) };
-    const fills = [];
-    if (temperature !== null) {
-      const place = low === high ? 1 : (temperature - low) / (high - low);
-      const to = COLDEST_PX + (WARMEST_PX - COLDEST_PX) * place;
-      fills.push({ ...arc, from: 0, to, color: temperatureColor(temperature) });
-    }
-    if (chance) {
-      const from = (-GRAPH_PX * chance) / 100;
-      fills.push({ ...arc, from, to: 0, color: precipitationColor(chance) });
-    }
-    return fills;
+    return { ...hour, a0, a1: Math.min(a0 + 15, next) };
   });
+}
+
+// One graph of `arcs` (see hourArcs) as parts { from, to, v0, v1 }, in order:
+// between its two angles a part goes over from the value `v0` to `v1`. Each
+// hour has its value at its middle. Between two middles the graph eases from
+// one to the other (see eased); before the first middle of an unbroken run and
+// after its last one it stays level. A missing value or hour breaks it.
+function graphParts(arcs, valueOf) {
+  const parts = [];
+  let last = null;
+  for (const arc of arcs) {
+    const value = valueOf(arc);
+    if (value === null) {
+      last = null;
+      continue;
+    }
+    const middle = (arc.a0 + arc.a1) / 2;
+    if (last && Math.abs(last.a1 - arc.a0) < 1e-6) {
+      const end = parts.pop();
+      parts.push({ from: end.from, to: middle, v0: end.v1, v1: value });
+    } else {
+      parts.push({ from: arc.a0, to: middle, v0: value, v1: value });
+    }
+    parts.push({ from: middle, to: arc.a1, v0: value, v1: value });
+    last = arc;
+  }
+  return parts;
+}
+
+// The value of a graph's `part` at `share` of its way: smoothstep, so level at
+// both ends and never beyond either value.
+const eased = ({ v0, v1 }, share) =>
+  v0 + (v1 - v0) * share * share * (3 - 2 * share);
+
+// The area between the circle of radius `base` and the graph that touching
+// `parts` draw `reachOf(value)` px outward of it.
+function graphPath(center, base, parts, reachOf) {
+  const radius = (value) => base + reachOf(value);
+  const first = parts[0];
+  const last = parts[parts.length - 1];
+  const edge = parts.map((part) => {
+    if (part.v0 === part.v1) {
+      return arcTo(center, radius(part.v0), part.from, part.to);
+    }
+    return Array.from({ length: EASE_STEPS }, (_, k) => {
+      const share = (k + 1) / EASE_STEPS;
+      const at = part.from + (part.to - part.from) * share;
+      return `L ${point(center, radius(eased(part, share)), at)}`;
+    }).join(" ");
+  });
+  return [
+    `M ${point(center, base, first.from)}`,
+    `L ${point(center, radius(first.v0), first.from)}`,
+    ...edge,
+    `L ${point(center, base, last.to)}`,
+    arcTo(center, base, last.to, first.from),
+    "Z",
+  ].join(" ");
+}
+
+// The gradient, across the dial from the part's one end to the other, that
+// gives every angle of the temperature graph's `part` its own temperature's
+// color.
+function temperatureGradient(center, base, part, id) {
+  const [x1, y1] = polar(center, base, part.from);
+  const [x2, y2] = polar(center, base, part.to);
+  const count = Math.min(
+    GRAPH_MAX_STOPS,
+    Math.ceil(Math.abs(part.v1 - part.v0) / GRAPH_STOP_C)
+  );
+  const half = (part.to - part.from) / 2;
+  const stops = Array.from({ length: count + 1 }, (_, k) => {
+    const share = k / count;
+    const along =
+      Math.sin(toRadians((2 * share - 1) * half)) / Math.sin(toRadians(half));
+    return svg`<stop
+      offset=${((1 + along) / 2).toFixed(4)}
+      stop-color=${temperatureColor(eased(part, share))}
+    ></stop>`;
+  });
+  return svg`<linearGradient
+    id=${id}
+    gradientUnits="userSpaceOnUse"
+    x1=${fixed(x1)}
+    y1=${fixed(y1)}
+    x2=${fixed(x2)}
+    y2=${fixed(y2)}
+  >${stops}</linearGradient>`;
+}
+
+// The temperature graph of `arcs`, outward from the circle of radius `base`:
+// COLDEST_PX at the lowest temperature shown to WARMEST_PX at the highest, and
+// WARMEST_PX when they are equal.
+function temperatureGraph(center, base, arcs) {
+  const parts = graphParts(arcs, (arc) => arc.temperature);
+  const low = Math.min(...parts.map((part) => part.v0));
+  const high = Math.max(...parts.map((part) => part.v0));
+  const reachOf = (celsius) =>
+    high === low
+      ? WARMEST_PX
+      : COLDEST_PX +
+        ((WARMEST_PX - COLDEST_PX) * (celsius - low)) / (high - low);
+  return parts.map((part, k) => {
+    const level = part.v0 === part.v1;
+    const id = `temperature-${k}`;
+    const next = parts[k + 1];
+    const [at, value] = [part.to, part.v1];
+    const lap =
+      next && next.from === at
+        ? [{ from: at, to: at + GRAPH_LAP_DEG, v0: value, v1: value }]
+        : [];
+    return svg`${
+      level ? "" : temperatureGradient(center, base, part, id)
+    }<path
+      d=${graphPath(center, base, [part, ...lap], reachOf)}
+      fill=${level ? temperatureColor(part.v0) : `url(#${id})`}
+    ></path>`;
+  });
+}
+
+// The precipitation graph of `arcs`, inward from the circle of radius `base`:
+// RAIN_PX at 100 %. A chance of 0 % draws nothing.
+function rainGraph(center, base, arcs) {
+  const runs = [];
+  for (const part of graphParts(arcs, (arc) => arc.chance)) {
+    if (part.v0 === 0 && part.v1 === 0) continue;
+    const run = runs[runs.length - 1];
+    if (run && run[run.length - 1].to === part.from) run.push(part);
+    else runs.push([part]);
+  }
+  return runs.map(
+    (run) => svg`<path
+      d=${graphPath(center, base, run, (chance) => (-RAIN_PX * chance) / 100)}
+      fill=${RAIN_COLOR}
+    ></path>`
+  );
 }
 
 // Whether a rejected subscribe failed because the connection dropped:
@@ -1017,31 +1160,29 @@ function point(center, radius, degrees) {
   return `${fixed(x)} ${fixed(y)}`;
 }
 
+// The arc of radius `r` between the angles `a0` and `a1`, either way round and
+// a full turn at most, going on from the path's current point: two half arcs,
+// so that a full turn works too.
+function arcTo(center, r, a0, a1) {
+  const half = `A ${fixed(r)} ${fixed(r)} 0 0 ${a1 > a0 ? 1 : 0}`;
+  const middle = point(center, r, (a0 + a1) / 2);
+  return `${half} ${middle} ${half} ${point(center, r, a1)}`;
+}
+
+// The arc of arcTo as a path of its own, for a stroke.
+const arcPath = (center, r, a0, a1) =>
+  `M ${point(center, r, a0)} ${arcTo(center, r, a0, a1)}`;
+
 // The ring bands, outermost first: `count` rings of equal width between the
-// center display and the numerals.
+// center display and the numbers.
 function ringBands(size, count) {
-  const outer = size / 2 - NUMERAL_CLEARANCE_PX;
+  const outer = size / 2 - NUMBER_CLEARANCE_PX;
   const inner = Math.min(CENTER_CLEARANCE_PX, outer - 4 * count);
   const width = (outer - inner - RING_GAP_PX * (count - 1)) / count;
   return Array.from({ length: count }, (_, k) => {
     const rb = outer - k * (width + RING_GAP_PX);
     return { inner: rb - width, outer: rb };
   });
-}
-
-// An annular sector from angle a0 to a1 (a0 < a1 <= a0 + 360), drawn as two
-// half arcs so that a full turn works too.
-function sectorPath(center, band, a0, a1) {
-  const mid = (a0 + a1) / 2;
-  const { inner: ri, outer: ro } = band;
-  return (
-    `M ${point(center, ro, a0)} ` +
-    `A ${fixed(ro)} ${fixed(ro)} 0 0 1 ${point(center, ro, mid)} ` +
-    `A ${fixed(ro)} ${fixed(ro)} 0 0 1 ${point(center, ro, a1)} ` +
-    `L ${point(center, ri, a1)} ` +
-    `A ${fixed(ri)} ${fixed(ri)} 0 0 0 ${point(center, ri, mid)} ` +
-    `A ${fixed(ri)} ${fixed(ri)} 0 0 0 ${point(center, ri, a0)} Z`
-  );
 }
 
 // How far a zero-duration bar and its clearance reach from the bar's
@@ -1258,58 +1399,182 @@ function wedgeBand(band, shape) {
   return { inner: shape.inner, outer: band.outer };
 }
 
-// A wedge's outline in its own part of the band (see wedgeBand): an
-// annular sector, its edges cut along the bars beside it (see ringWedges).
-// Where the cuts meet, the wedge starts further out than its inner edge.
-function wedgePath(center, band, shape) {
-  if (shape.before.length === 0 && shape.after.length === 0) {
-    return sectorPath(center, band, shape.a0, shape.a1);
-  }
-  const width = (r) => {
-    const [start, end] = edgesAt(shape, r);
-    return end - start;
-  };
-  let low = band.inner;
-  if (width(low) <= 0) {
-    let high = band.outer;
-    for (let step = 0; step < 40; step++) {
-      const r = (low + high) / 2;
-      if (width(r) > 0) high = r;
-      else low = r;
+// The angles a zero-duration bar spans at its inner end, where it is widest.
+function pinSpan(pin) {
+  const reach = asinDegrees(pin.half / pin.inner);
+  return { a0: pin.at - reach, a1: pin.at + reach };
+}
+
+// Gives each wedge of `items` ({ shape, band, ring }, `ring` null for a trip)
+// its `gaps`: the px its start and its end draw back from their radials,
+// toward WEDGE_GAP_PX between two wedges that meet, in one ring (across 00:00
+// too) or a trip and an event. Each gives half of what is missing between the
+// two at the event's inner edge, but keeps WEDGE_KEEP_PX at its own outer
+// edge, or all of its width when it has less.
+function gapWedges(items) {
+  const gapOf = (item, side) => {
+    let least = WEDGE_GAP_PX;
+    for (const other of items) {
+      if (other === item) continue;
+      const pair = [item, other].filter(({ ring }) => ring !== null);
+      if (pair.length === 0) continue;
+      if (pair.length === 2 && item.ring !== other.ring) continue;
+      const apart =
+        side === "a0"
+          ? item.shape.a0 - other.shape.a1
+          : other.shape.a0 - item.shape.a1;
+      // Sides at one angle, however they were rounded, are 0 px apart.
+      const degrees = (((apart + 1e-6) % 360) + 360) % 360;
+      least = Math.min(least, toRadians(degrees) * pair[0].band.inner);
     }
-    low = high;
-  }
-  const radii = [low, band.outer];
-  for (let step = 1; step < CUT_STEPS; step++) {
-    radii.push(low + ((band.outer - low) * step) / CUT_STEPS);
-  }
-  // Where a cut meets the wedge's own radial edge, the outline turns.
-  const corner = (pin, degrees) =>
-    (pin.half + PIN_CLEARANCE_PX) / Math.sin(toRadians(degrees));
-  for (const { pin, at } of shape.before) {
-    if (shape.a0 > at) radii.push(corner(pin, shape.a0 - at));
-  }
-  for (const { pin, at } of shape.after) {
-    if (at > shape.a1) radii.push(corner(pin, at - shape.a1));
-  }
-  const rs = radii
-    .filter((r) => r >= low && r <= band.outer)
-    .sort((a, b) => a - b);
-  const starts = rs.map((r) => point(center, r, edgesAt(shape, r)[0]));
-  const ends = rs.map((r) => point(center, r, edgesAt(shape, r)[1]));
-  const arc = (r, from, to, sweep) => {
-    const half = `A ${fixed(r)} ${fixed(r)} 0 0 ${sweep}`;
-    const mid = point(center, r, (from + to) / 2);
-    return `${half} ${mid} ${half} ${point(center, r, to)}`;
+    return (WEDGE_GAP_PX - least) / 2;
   };
-  const [outerStart, outerEnd] = edgesAt(shape, band.outer);
-  const [lowStart, lowEnd] = edgesAt(shape, low);
+  for (const item of items) {
+    const { shape, band } = item;
+    const gaps = [gapOf(item, "a0"), gapOf(item, "a1")];
+    const spare = Math.max(0, outerArcPx(shape, band) - WEDGE_KEEP_PX);
+    const share = Math.min(1, spare / Math.max(gaps[0] + gaps[1], 1e-9));
+    shape.gaps = gaps.map((gap) => gap * share);
+  }
+}
+
+// Whether a wedge, less its gaps, is too narrow at its outer edge for an
+// outline inside its edge (see OUTLINE_ROOM_PX).
+const isThin = (shape, band) =>
+  outerArcPx(shape, band) - shape.gaps[0] - shape.gaps[1] < OUTLINE_ROOM_PX;
+
+// The id of the gradient that fills an event's wedge (see ringFills).
+const eventFillId = ({ ring, paletteIndex }) =>
+  `event-${ring}-${paletteIndex}`;
+
+// The two sides of a wedge `shape` for wedgePath, `inset` px further in than
+// it is drawn. A side is the lines that bound it, each { at, offset }: the line
+// parallel to the radial at `at`, `offset` px toward the wedge from it. There
+// is one for the wedge's own angle, less its gap, and one for each bar that
+// cuts the side. The end's angles are mirrored, so that both sides are read
+// alike: clockwise into the wedge.
+function wedgeSides(shape, inset) {
+  const cut = (sign) => ({ pin, at }) => ({
+    at: sign * at,
+    offset: pin.half + PIN_CLEARANCE_PX + inset,
+  });
+  const [start, end] = shape.gaps;
   return [
-    `M ${starts[starts.length - 1]}`,
-    arc(band.outer, outerStart, outerEnd, 1),
-    ...ends.slice(0, -1).reverse().map((p) => `L ${p}`),
-    arc(low, lowEnd, lowStart, 0),
-    ...starts.slice(1, -1).map((p) => `L ${p}`),
+    [{ at: shape.a0, offset: start + inset }, ...shape.before.map(cut(1))],
+    [{ at: -shape.a1, offset: end + inset }, ...shape.after.map(cut(-1))],
+  ];
+}
+
+// Where a wedge's `side` lies at radius `r`, `inside` px into the wedge: the
+// innermost of its lines there, as { line, at }.
+function sideAt(side, r, inside = 0) {
+  let found = null;
+  for (const line of side) {
+    const at = line.at + asinDegrees((line.offset + inside) / r);
+    if (!found || at > found.at) found = { line, at };
+  }
+  return found;
+}
+
+// The points [radius, degrees] at which `side` turns from one of its lines to
+// another between radii `low` and `high`, from the center out.
+function sideTurns(side, low, high) {
+  const turns = [];
+  for (const [k, a] of side.entries()) {
+    for (const b of side.slice(k + 1)) {
+      const sin = Math.sin(toRadians(a.at - b.at));
+      if (Math.abs(sin) < 1e-9) continue;
+      const cos = Math.cos(toRadians(a.at - b.at));
+      const r = Math.hypot((b.offset - a.offset * cos) / sin, a.offset);
+      const { at } = sideAt(side, r);
+      const onBoth = [a, b].every(
+        (line) => Math.abs(sideAt([line], r).at - at) < 1e-6
+      );
+      if (onBoth && r > low && r < high) turns.push([r, at]);
+    }
+  }
+  return turns.sort((a, b) => a[0] - b[0]);
+}
+
+// The largest value up to `most` for which `fits`, which holds from 0 up to
+// some value, still holds.
+function largest(most, fits) {
+  if (fits(most)) return most;
+  let [low, high] = [0, most];
+  for (let step = 0; step < 24; step++) {
+    const middle = (low + high) / 2;
+    if (fits(middle)) low = middle;
+    else high = middle;
+  }
+  return low;
+}
+
+// The round corners of a wedge `shape` in its part of the ring (see wedgeBand),
+// `inset` px inside the wedge as it is drawn (outside it when negative): its
+// two sides (see wedgeSides) and, for the corners at its outer and at its inner
+// edge, how far from the dial's center the middle of the arc lies and the
+// arc's radius: CORNER_PX, less where the wedge has no room for that. Where the
+// sides meet, the wedge starts further out than its inner edge.
+function wedgeCorners({ inner, outer }, shape, inset) {
+  const sides = wedgeSides(shape, inset);
+  const top = outer - inset;
+  const open = (r, inside = 0) => {
+    const [start, end] = sides.map((side) => sideAt(side, r, inside).at);
+    return start < -end;
+  };
+  const low = top - largest(top - inner - inset, (depth) => open(top - depth));
+  const most = Math.max(0, Math.min(CORNER_PX - inset, (top - low) / 2));
+  const outerCorner = largest(most, (c) => open(top - c, c));
+  const innerCorner = largest(most, (c) => open(low + c, c));
+  return {
+    sides,
+    corners: [
+      [top - outerCorner, outerCorner],
+      [low + innerCorner, innerCorner],
+    ],
+  };
+}
+
+// The outline of a wedge `shape` in its part of the ring, `inset` px inside the
+// wedge as it is drawn: an annular sector with round corners (see
+// wedgeCorners).
+function wedgePath(center, band, shape, inset = 0) {
+  const { sides, corners } = wedgeCorners(band, shape, inset);
+  const [[outerCircle, outerCorner], [innerCircle, innerCorner]] = corners;
+  const [top, low] = [outerCircle + outerCorner, innerCircle - innerCorner];
+  // The corner of radius `c` around a point `r` px from the center at each
+  // side: where it leaves the round edge and where it reaches the side.
+  const corner = (side, r, c) => {
+    const { line, at } = sideAt(side, r, c);
+    const along = Math.max(0, r ** 2 - (line.offset + c) ** 2);
+    // Never 0, where the side has no angle: a tiny dial's rings reach its center.
+    const s = Math.max(0.01, Math.sqrt(along + line.offset ** 2));
+    return { edge: at, side: [s, sideAt([line], s).at] };
+  };
+  const [startOut, endOut] = sides.map((side) =>
+    corner(side, outerCircle, outerCorner)
+  );
+  const [startIn, endIn] = sides.map((side) =>
+    corner(side, innerCircle, innerCorner)
+  );
+  const at = ([r, degrees], sign = 1) => point(center, r, sign * degrees);
+  const round = (c, to) =>
+    c < 0.01 ? `L ${to}` : `A ${fixed(c)} ${fixed(c)} 0 0 1 ${to}`;
+  const turns = (side, from, to) => sideTurns(side, from.side[0], to.side[0]);
+  return [
+    `M ${at([top, startOut.edge])}`,
+    arcTo(center, top, startOut.edge, -endOut.edge),
+    round(outerCorner, at(endOut.side, -1)),
+    ...turns(sides[1], endIn, endOut)
+      .reverse()
+      .map((turn) => `L ${at(turn, -1)}`),
+    `L ${at(endIn.side, -1)}`,
+    round(innerCorner, at([low, endIn.edge], -1)),
+    arcTo(center, low, -endIn.edge, startIn.edge),
+    round(innerCorner, at(startIn.side)),
+    ...turns(sides[0], startIn, startOut).map((turn) => `L ${at(turn)}`),
+    `L ${at(startOut.side)}`,
+    round(outerCorner, at([top, startOut.edge])),
     "Z",
   ].join(" ");
 }
@@ -1427,11 +1692,10 @@ function spreadMarks(angles, band) {
 }
 
 // ---------------------------------------------------------------------------
-// Labels: lines of text along the radius or along the arc
-// (docs/drawing-rules.md "Labels"). Geometry is about the dial's center, x
-// right and y down, angles clockwise from the top; a radial label at angle
-// `phi` runs along u = (sin phi, -cos phi), and n = (cos phi, sin phi) is
-// across it.
+// Names: the lines of text in the events' wedges (docs/drawing-rules.md
+// "Names"). Geometry is about the dial's center, x right and y down. A line of
+// text turned by `turn` degrees runs along u = (cos turn, sin turn), and
+// v = (-sin turn, cos turn) points down across it. Widths of text are in ems.
 // ---------------------------------------------------------------------------
 
 let graphemeSegmenter;
@@ -1448,1082 +1712,749 @@ function graphemes(text) {
   return Array.from(graphemeSegmenter.segment(text), (part) => part.segment);
 }
 
-// A disc a label keeps clear of (a "+N" mark).
-function discExclusion(center, radius) {
-  return { kind: "disc", center, radius };
-}
-
-// A convex polygon a label keeps clear of (an arrowhead, a bar or the box of
-// a travel icon in its wedge), with the disc around it that a quick check
-// tries first.
-function polygonExclusion(points) {
-  const center = [0, 1].map(
-    (axis) => points.reduce((sum, p) => sum + p[axis], 0) / points.length
-  );
-  const radius = Math.max(
-    ...points.map(([x, y]) => Math.hypot(x - center[0], y - center[1]))
-  );
-  return { kind: "polygon", points, center, radius };
-}
-
-// The "+N" mark at angle `at` in `band`, as overflowMark draws it.
-function markExclusion(at, band) {
-  return discExclusion(
-    polar(0, (band.inner + band.outer) / 2, at),
-    markRadius(band)
-  );
-}
-
-// Whether convex polygons `a` and `b` share any area (separating axes).
-function convexOverlap(a, b) {
-  for (const poly of [a, b]) {
-    for (const [k, [x0, y0]] of poly.entries()) {
-      const [x1, y1] = poly[(k + 1) % poly.length];
-      const [nx, ny] = [y0 - y1, x1 - x0];
-      const project = (pts) => pts.map(([x, y]) => x * nx + y * ny);
-      const pa = project(a);
-      const pb = project(b);
-      const gap = 1e-9 * Math.hypot(nx, ny);
-      if (Math.max(...pa) <= Math.min(...pb) + gap) return false;
-      if (Math.max(...pb) <= Math.min(...pa) + gap) return false;
-    }
-  }
-  return true;
-}
-
-// Where a wedge's label may lie: the wedge's painted area (its part of the
-// band, between its edges and the cuts along the bars beside it; see
-// wedgePath) within its ring, less `exclusions`. Each edge or cut is a
-// half-plane: points p with side * p.n(at) >= offset, which holds the
-// wedge's side of the edge within `reach` degrees of it. The label is
-// centered on the ring's middle radius `mid`.
-function labelArea(ring, shape, exclusions) {
-  const cut = (side, { pin, at }) => ({
-    at,
-    side,
-    offset: pin.half + PIN_CLEARANCE_PX,
-    reach: 180,
-  });
-  return {
-    a0: shape.a0,
-    a1: shape.a1,
-    inner: shape.inner,
-    outer: ring.outer,
-    mid: (ring.inner + ring.outer) / 2,
-    planes: [
-      { at: shape.a0, side: 1, offset: 0, reach: 90 },
-      { at: shape.a1, side: -1, offset: 0, reach: 90 },
-      ...shape.before.map((bar) => cut(1, bar)),
-      ...shape.after.map((bar) => cut(-1, bar)),
-    ],
-    exclusions,
-  };
-}
-
-// Whether the label rectangle at angle `phi` (from mid - half to mid + half
-// along the radius, from t0 to t1 across it, along n) meets `exclusion`.
-function labelMeets(exclusion, phi, mid, half, t0, t1) {
-  const a = toRadians(phi);
-  const [sin, cos] = [Math.sin(a), Math.cos(a)];
-  const across = (t0 + t1) / 2;
-  const thick = (t1 - t0) / 2;
-  const local = ([x, y]) => [
-    x * sin - y * cos - mid,
-    x * cos + y * sin - across,
-  ];
-  const [s, t] = local(exclusion.center);
-  const gap = Math.hypot(
-    Math.max(0, Math.abs(s) - half),
-    Math.max(0, Math.abs(t) - thick)
-  );
-  if (gap >= exclusion.radius) return false;
-  if (exclusion.kind === "disc") return true;
-  const rect = [
-    [-half, -thick],
-    [half, -thick],
-    [half, thick],
-    [-half, thick],
-  ];
-  return convexOverlap(rect, exclusion.points.map(local));
-}
-
-// How far from the dial's center the end nearer the center of a rectangle
-// along the radius at angle `phi`, from t0 to t1 across the radius, must
-// lie to stay on the wedge's side of `area`'s edges and cuts: -Infinity
-// when none of them reaches `phi`, null when one leaves no room there.
-function edgeNeed(area, phi, t0, t1) {
-  let most = -Infinity;
-  for (const { at, side, offset, reach } of area.planes) {
-    const gamma = side * (phi - at);
-    if (gamma > reach) continue;
-    const sin = Math.sin(toRadians(gamma));
-    if (gamma < 0 || sin <= 0) return null;
-    // A corner of the rectangle's end nearer the center meets the edge
-    // first: the one further toward it.
-    const lean = side * Math.cos(toRadians(gamma));
-    most = Math.max(most, (offset - Math.min(t0 * lean, t1 * lean)) / sin);
-  }
-  return most;
-}
-
-// Half the longest rectangle along the radius at angle `phi`, centered
-// `mid` from the dial's center (the ring's middle radius unless given) and
-// from t0 to t1 across the radius, that lies in `area`'s ring and on the
-// wedge's side of its edges and cuts (its exclusions aside), or -Infinity
-// when none does. `need` is edgeNeed's, when already found.
-function radialHalfRoom(
-  area,
-  phi,
-  t0,
-  t1,
-  mid = area.mid,
-  need = edgeNeed(area, phi, t0, t1)
-) {
-  const far = Math.max(Math.abs(t0), Math.abs(t1));
-  if (!(far < area.outer) || need === null) return -Infinity;
-  const half = Math.min(
-    mid - area.inner,
-    Math.sqrt(area.outer * area.outer - far * far) - mid,
-    mid - need
-  );
-  return half >= 0 ? half : -Infinity;
-}
-
-// Half the longest label line that fits in `area` at angle `phi`, centered
-// on its middle radius and from t0 to t1 across the radius, or -Infinity
-// when not even an empty line box fits there.
-function slotHalfRoom(area, phi, t0, t1) {
-  const { mid } = area;
-  const half = radialHalfRoom(area, phi, t0, t1);
-  if (!(half >= 0)) return -Infinity;
-  const clear = (h) =>
-    area.exclusions.every((ex) => !labelMeets(ex, phi, mid, h, t0, t1));
-  if (clear(half)) return half;
-  if (!clear(0)) return -Infinity;
-  let [low, high] = [0, half];
-  for (let step = 0; step < 40; step++) {
-    const h = (low + high) / 2;
-    if (clear(h)) low = h;
-    else high = h;
-  }
-  return low;
-}
-
-// The room (the longest line, in pixels) across the wedge of `area`,
-// sampled every LABEL_STEP_DEG or finer from its middle angle outward,
-// and the angle with the most, refined around the best sample.
-function labelRooms(area) {
-  const half = (area.a1 - area.a0) / 2;
-  if (!(half > 0)) return null;
-  const middle = area.a0 + half;
-  const count = Math.ceil(half / LABEL_STEP_DEG);
-  const step = half / count;
-  const room = (phi) =>
-    2 * slotHalfRoom(area, phi, -LABEL_LINE_PX / 2, LABEL_LINE_PX / 2);
-  const samples = [];
-  for (let k = -count; k <= count; k++) {
-    const phi = k === 0 ? middle : middle + k * step;
-    samples.push({ phi, room: room(phi) });
-  }
-  let best = samples[count];
-  for (const sample of samples) if (sample.room > best.room) best = sample;
-  for (let round = 0, width = step; round < LABEL_REFINE_ROUNDS; round++) {
-    const around = best.phi;
-    for (let j = -10; j <= 10; j++) {
-      const phi = around + (j * width) / 10;
-      if (phi <= area.a0 || phi >= area.a1) continue;
-      const r = room(phi);
-      if (r > best.room) best = { phi, room: r };
-    }
-    width /= 10;
-  }
-  return { middle, count, step, samples, best, room };
-}
-
-// The angle for a line `width` long: the wedge's middle angle when it fits
-// there, else the middle of the run of sampled angles around the best one
-// where it fits, else the best angle.
-function labelAngle(rooms, width) {
-  const { samples, count, step, best } = rooms;
-  if (samples[count].room >= width) return rooms.middle;
-  const at = Math.round((best.phi - rooms.middle) / step) + count;
-  if (!(samples[at] && samples[at].room >= width)) return best.phi;
-  let [first, last] = [at, at];
-  while (first > 0 && samples[first - 1].room >= width) first--;
-  while (last < samples.length - 1 && samples[last + 1].room >= width) last++;
-  const phi = (samples[first].phi + samples[last].phi) / 2;
-  return rooms.room(phi) >= width ? phi : best.phi;
-}
-
 // A summary's title: its runs of whitespace collapsed to one space, and
-// trimmed, and cut to LABEL_MAX_CHARS characters.
-function labelTitle(summary) {
+// trimmed, and cut to NAME_MAX_CHARS characters.
+function titleText(summary) {
   const title = String(summary).replace(/\s+/g, " ").trim();
-  return graphemes(title).slice(0, LABEL_MAX_CHARS).join("").trimEnd();
+  return graphemes(title).slice(0, NAME_MAX_CHARS).join("").trimEnd();
 }
 
-// What a label of one line shows in a line `room` long: its whole title
-// (see labelTitle), else the longest prefix of at least LABEL_MIN_CHARS
-// characters (a trailing space not counted) plus "…", else null. With the
-// text: its width (`widthOf` measures text in the label font), how many of
-// the title's characters it shows (`count`) and whether that is the whole
-// title.
-function labelText(summary, room, widthOf) {
-  const title = labelTitle(summary);
-  if (title === "") return null;
-  const chars = graphemes(title);
-  if (widthOf(title) <= room) {
-    return {
-      text: title,
-      width: widthOf(title),
-      count: chars.length,
-      whole: true,
-    };
-  }
-  const prefixes = [];
-  for (let k = LABEL_MIN_CHARS; k < chars.length; k++) {
-    const head = chars.slice(0, k).join("").trimEnd();
-    const text = head + ELLIPSIS;
-    const count = graphemes(head).length;
-    if (count < LABEL_MIN_CHARS) continue;
-    const last = prefixes[prefixes.length - 1];
-    if (!last || last.text !== text) prefixes.push({ text, count });
-  }
-  // A longer prefix is never narrower: find the longest that fits.
-  let [fits, fails] = [-1, prefixes.length];
-  while (fails - fits > 1) {
-    const k = (fits + fails) >> 1;
-    if (widthOf(prefixes[k].text) <= room) fits = k;
-    else fails = k;
-  }
-  if (fits < 0) return null;
-  const { text, count } = prefixes[fits];
-  return { text, width: widthOf(text), count, whole: false };
-}
-
-// A radial label of one line for the wedge of `area`: labelText for the
-// longest line along the radius, with the wedge's rooms (see labelRooms);
-// or null.
-function radialLabel(area, summary, widthOf) {
-  const rooms = labelRooms(area);
-  if (!rooms || !(rooms.best.room >= 0)) return null;
-  const shown = labelText(summary, rooms.best.room, widthOf);
-  return shown && { ...shown, rooms };
-}
-
-// A radial label's angle `phi`, taken as 180 degrees from just below it
-// and kept below 360, so it never reads the way the other half does.
-function radialAngle(phi) {
-  if (phi > 180 - SIDE_SNAP_DEG && phi < 180) return 180;
-  return Math.min(phi, 360 - SIDE_SNAP_DEG);
-}
-
-// A radial line's box: LABEL_LINE_PX tall, turned so that its text runs
-// along the radius at angle `at`, center to rim below 180 degrees and rim
-// to center from 180 on, so it is never upside down. The text's midpoint
-// lies `middle` from the dial's center along that radius and `across`
-// from it in the label's own frame (y down, the glyph tops up).
-function radialLineBox(center, at, text, width, middle, across) {
-  const outward = at < 180;
-  const turn = outward ? at - 90 : at + 90;
-  return {
-    text,
-    transform:
-      `translate(${fixed(center)} ${fixed(center)}) ` +
-      `rotate(${turn.toFixed(4)})`,
-    x: outward ? middle - width / 2 : -(middle + width / 2),
-    y: across - LABEL_LINE_PX / 2,
-    width: width + LABEL_SLACK_PX,
-    height: LABEL_LINE_PX,
-  };
-}
-
-// A radial label of one line, its text's midpoint on the ring's middle
-// radius.
-function radialLayout(center, area, label) {
-  const at = radialAngle(labelAngle(label.rooms, label.width));
-  return {
-    orientation: "radial",
-    lines: [radialLineBox(center, at, label.text, label.width, area.mid, 0)],
-  };
-}
-
-// The angles arcRuns samples across the wedge of `area`, every
-// LABEL_STEP_DEG or finer, and for each the least distance from the dial's
-// center at which an arc line's box there clears its edges and cuts
-// (edgeNeed's, Infinity where they leave no room), which holds on every
-// circle: found once per area, as a label of several lines tries many
-// circles.
-const arcSampleCache = new WeakMap();
-function arcSamples(area) {
-  if (!arcSampleCache.has(area)) {
-    const width = area.a1 - area.a0;
-    const count = width > 0 ? Math.ceil(width / LABEL_STEP_DEG) : -1;
-    const phis = new Float64Array(count + 1);
-    const needs = new Float64Array(count + 1);
-    for (let k = 0; k <= count; k++) {
-      phis[k] = area.a0 + (width * k) / count;
-      const need = edgeNeed(area, phis[k], -ARC_CLEAR_PX, ARC_CLEAR_PX);
-      needs[k] = need === null ? Infinity : need;
-    }
-    arcSampleCache.set(area, { phis, needs });
-  }
-  return arcSampleCache.get(area);
-}
-
-// The runs of the angles arcSamples gives for `area` at which an arc
-// line's box may cross the radius: that radius's stretch LABEL_LINE_PX
-// long centered `radius` from the dial's center lies in `area`,
-// ARC_CLEAR_PX clear all round. Their first and last angles.
-function arcRuns(area, radius) {
-  const half = LABEL_LINE_PX / 2 + ARC_CLEAR_PX;
-  const [t0, t1] = [-ARC_CLEAR_PX, ARC_CLEAR_PX];
-  // The ring holds the stretch (radialHalfRoom with no edge in reach);
-  // then an angle needs its edges' and cuts' room, and no exclusion.
-  if (!(radialHalfRoom(area, 0, t0, t1, radius, -Infinity) >= half)) return [];
-  const { phis, needs } = arcSamples(area);
-  const { exclusions } = area;
-  const runs = [];
-  let run = null;
-  for (let k = 0; k < phis.length; k++) {
-    const phi = phis[k];
-    const clear =
-      radius - needs[k] >= half &&
-      (exclusions.length === 0 ||
-        exclusions.every((ex) => !labelMeets(ex, phi, radius, half, t0, t1)));
-    if (!clear) {
-      run = null;
-      continue;
-    }
-    if (run) run[1] = phi;
-    else runs.push((run = [phi, phi]));
-  }
-  return runs;
-}
-
-// The room for an arc label of one line in the wedge of `area`: the
-// longest run of angles on the ring's middle radius (see arcRuns), as its
-// middle angle `at` and its `span` in degrees, at most ARC_MAX_DEG; or
-// null.
-function arcRoom(area) {
-  let best = null;
-  for (const [from, to] of arcRuns(area, area.mid)) {
-    if (!best || to - from > best[1] - best[0]) best = [from, to];
-  }
-  if (!best) return null;
-  return {
-    at: (best[0] + best[1]) / 2,
-    span: Math.min(best[1] - best[0], ARC_MAX_DEG),
-  };
-}
-
-// An arc label of one line for the wedge of `area`: labelText for the arc
-// room's length along the ring's middle radius, with that room; or null.
-function arcLabel(area, summary, widthOf) {
-  const room = arcRoom(area);
-  if (!room) return null;
-  const length = toRadians(room.span) * area.mid - LABEL_SLACK_PX;
-  const shown = labelText(summary, length, widthOf);
-  return shown && { ...shown, ...room };
-}
-
-// An arc label's angle `at`, taken as 90 or 270 degrees from just below
-// it, so it never reads the way the other half does.
-function arcAngle(at) {
-  for (const turn of [90, 270]) {
-    if (at > turn - SIDE_SNAP_DEG && at < turn) return turn;
-  }
-  return at;
-}
-
-// Whether an arc label at angle `at` lies on the dial's lower half, where
-// its glyph tops point toward the center.
-const isLowerHalf = (at) => at >= 90 && at < 270;
-
-// An arc line's track: the arc of radius `radius` from at - half to
-// at + half degrees, which its text follows centered (the .label-arc
-// style). On the lower half the track runs counter-clockwise, so the
-// glyph tops point toward the center; otherwise it runs clockwise and they
-// point away. So the text is never upside down.
-function arcTrack(center, radius, at, half, lower) {
-  const ends = [at - half, at + half];
-  if (lower) ends.reverse();
-  const [[x0, y0], [x1, y1]] = ends.map((a) => polar(center, radius, a));
-  const r = fixed(radius);
-  return (
-    `M ${fixed(x0)} ${fixed(y0)} ` +
-    `A ${r} ${r} 0 0 ${lower ? 0 : 1} ${fixed(x1)} ${fixed(y1)}`
-  );
-}
-
-// An arc label of one line, on a track along the ring's middle radius
-// across its room. `id` names the track.
-function arcLayout(center, area, label, id) {
-  const at = arcAngle(label.at);
-  const path = arcTrack(center, area.mid, at, label.span / 2, isLowerHalf(at));
-  return { orientation: "arc", lines: [{ text: label.text, id, path }] };
-}
-
-// ---- Labels of more than one line ----------------------------------------
-
-// A title (see labelTitle) as a label of several lines breaks it: its
-// words (split at its spaces), how many characters (graphemes) it has,
-// and widths measured once each (`widthOf` measures text in the label
-// font): `span(i, j)` of words i to j - 1 joined by single spaces, and
-// `cut(i, k)` of `head(i, k)`, the first k characters from word i on (a
-// trailing space dropped), plus "…". `shown(i, k)` counts the title's
-// characters up to the end of that head, and `tail(i)` those from word i
-// on.
-function labelWords(title, widthOf) {
-  const chars = graphemes(title);
-  const starts = [0];
+// A title (see titleText) to break into lines: its characters, where each of
+// its words starts and ends among them, and widths. `measure(texts)` gives the
+// width of each text on a line of its own. So words are measured whole and a cut
+// one with its ellipsis, each as it shows: a letter at the end of a text may have
+// another form than before the next letter (Arabic).
+// - `places[i]`: the width of all that stands before word i.
+// - `span(i, j)`: the width of words i to j - 1.
+// - `cut(i, k)`: the width of the first k characters of word i and an ellipsis.
+function titleWords(text, measure) {
+  const chars = graphemes(text);
+  const [starts, ends] = [[0], []];
   chars.forEach((ch, k) => {
-    if (ch === " ") starts.push(k + 1);
+    if (ch !== " ") return;
+    ends.push(k);
+    starts.push(k + 1);
   });
-  const words = starts.map((start, i) =>
-    chars.slice(start, (starts[i + 1] || chars.length + 1) - 1).join("")
-  );
-  const spans = new Map();
-  const cuts = new Map();
-  const head = (i, k) =>
-    chars
-      .slice(starts[i], starts[i] + k)
-      .join("")
-      .trimEnd();
-  return {
-    words,
-    count: chars.length,
-    span: (i, j) => {
-      const key = i * (words.length + 1) + j;
-      if (!spans.has(key)) spans.set(key, widthOf(words.slice(i, j).join(" ")));
-      return spans.get(key);
-    },
-    head,
-    cut: (i, k) => {
-      const key = i * (chars.length + 1) + k;
-      if (!cuts.has(key)) cuts.set(key, widthOf(head(i, k) + ELLIPSIS));
-      return cuts.get(key);
-    },
-    shown: (i, k) => starts[i] + k - (chars[starts[i] + k - 1] === " " ? 1 : 0),
-    tail: (i) => chars.length - starts[i],
-  };
-}
-
-// The last line of a label from word i of `title` (see labelWords) on,
-// given the test `fit` of its width: the rest of the title when it fits,
-// else the most characters of it, a trailing space dropped, that fit
-// before "…"; or null. Its text, how many of the title's characters the
-// label shows with it, and whether that is the whole title.
-function lastLine(title, i, fit) {
-  const { words } = title;
-  if (fit(title.span(i, words.length))) {
-    return {
-      text: words.slice(i).join(" "),
-      count: title.count,
-      whole: true,
-    };
-  }
-  // A longer cut is never narrower: find the longest that fits.
-  let [fits, fails] = [0, title.tail(i)];
-  while (fails - fits > 1) {
-    const k = (fits + fails) >> 1;
-    if (fit(title.cut(i, k))) fits = k;
-    else fails = k;
-  }
-  if (fits === 0) return null;
-  return {
-    text: title.head(i, fits) + ELLIPSIS,
-    count: title.shown(i, fits),
-    whole: false,
-  };
-}
-
-// The most of `title` (see labelWords) that exactly fits.length lines
-// show, line k passing the test fits[k] of its width: the whole title
-// broken at its spaces, else its longest prefix of at least
-// LABEL_MIN_CHARS characters plus "…", each line but the last holding
-// whole words (so only the last line cuts a word, and nothing follows a
-// cut word), and of breaks that show as much, the one with the longest
-// lines first. Its lines, how many of the title's characters they show,
-// and whether that is all of them; or null.
-function breakTitle(title, fits) {
-  const { words } = title;
-  const last = fits.length - 1;
-  const memo = new Map();
-  // The best lines k to the last, from word i on.
-  const from = (i, k) => {
-    const key = i * fits.length + k;
-    if (memo.has(key)) return memo.get(key);
-    let best = null;
-    if (k === last) {
-      const line = lastLine(title, i, fits[k]);
-      best = line && { ...line, lines: [line.text] };
-    } else {
-      // Line k may end before any word j up to `end`, leaving the rest a
-      // word; a longer line is never narrower.
-      let end = i + 1;
-      while (end < words.length && fits[k](title.span(i, end))) end++;
-      for (let j = end - 1; j > i; j--) {
-        const rest = from(j, k + 1);
-        if (rest && (!best || rest.count > best.count)) {
-          const text = words.slice(i, j).join(" ");
-          best = { ...rest, lines: [text, ...rest.lines] };
-        }
-      }
-    }
-    memo.set(key, best);
-    return best;
-  };
-  const best = from(0, 0);
-  if (!best || (!best.whole && best.count < LABEL_MIN_CHARS)) return null;
-  return { lines: best.lines, count: best.count, whole: best.whole };
-}
-
-// The offsets of the middles of `count` lines `pitch` apart, about the
-// label's middle, in reading order: in the label's own frame (y down, the
-// glyph tops up), so the first line is on the side the tops point to.
-function lineOffsets(count, pitch = LABEL_LINE_PX) {
-  return Array.from({ length: count }, (_, k) => (k - (count - 1) / 2) * pitch);
-}
-
-// The angles a label of several lines is tried at across the wedge of
-// `area`, at most LABEL_BLOCK_STEP_DEG apart, from the middle outward,
-// each as `snap` takes it (see radialAngle and arcAngle): a function that
-// finds them once, when first asked.
-function blockAngles(area, snap) {
-  let angles = null;
-  return () => {
-    if (angles) return angles;
-    const width = area.a1 - area.a0;
-    const count = width > 0 ? Math.ceil(width / LABEL_BLOCK_STEP_DEG) : -1;
-    const middle = area.a0 + width / 2;
-    const spread = Array.from(
-      { length: count + 1 },
-      (_, k) => area.a0 + (width * k) / count
-    ).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
-    angles = [...new Set(spread.map(snap))];
-    return angles;
-  };
-}
-
-// How far a radial line's middle moves inward, off the radius `mid` (the
-// ring's middle radius), so that the distances from the dial's center its
-// box covers (`half` either side along the radius, from t0 to t1 across
-// it) center on `mid`: a line off the radius reaches further at its far
-// corners than along it.
-function centeringShift(mid, half, t0, t1) {
-  const far = Math.max(Math.abs(t0), Math.abs(t1));
-  const near = t0 <= 0 && t1 >= 0 ? 0 : Math.min(Math.abs(t0), Math.abs(t1));
-  let middle = mid;
-  for (let round = 0; round < 4; round++) {
-    const outer = Math.hypot(middle + half, far) - (middle + half);
-    const inner = Math.hypot(middle - half, near) - (middle - half);
-    middle = mid - (outer + inner) / 2;
-  }
-  return mid - middle;
-}
-
-// The tests of the widths of radial lines (see breakTitle) whose rooms,
-// at offsets `across` from the radius, are `halves` either side of the
-// ring's middle radius `mid`: each line's text, moved inward to center its
-// distances from the dial's center (see centeringShift), stays inside.
-function radialFits(mid, halves, across) {
-  return halves.map((h, k) => {
-    const [t0, t1] = [
-      across[k] - LABEL_LINE_PX / 2,
-      across[k] + LABEL_LINE_PX / 2,
-    ];
-    return (width) => width / 2 + centeringShift(mid, width / 2, t0, t1) <= h;
-  });
-}
-
-// A radial label of 2 to LABEL_MAX_LINES lines side by side, each along
-// the radius at one angle, LABEL_LINE_PX apart about it and centered on
-// the ring's middle radius (see centeringShift), tried at angles across
-// the wedge of `area` from its middle outward. Of those showing more than
-// `floor` of `title`'s characters (see breakTitle), the fewest lines that
-// show the most, at the angle nearest the middle; or null. `across` holds
-// each line's offset across the radius (along n).
-function radialBlock(area, title, floor) {
-  const angles = blockAngles(area, radialAngle);
-  // The room of a line at each angle and offset, found once.
-  const rooms = new Map();
-  const roomAt = (at, t) => {
-    const key = `${at} ${t}`;
-    if (!rooms.has(key)) {
-      const ends = [t - LABEL_LINE_PX / 2, t + LABEL_LINE_PX / 2];
-      rooms.set(key, slotHalfRoom(area, at, ...ends));
-    }
-    return rooms.get(key);
-  };
-  const most = Math.min(LABEL_MAX_LINES, title.words.length);
-  let best = null;
-  for (let n = 2; n <= most; n++) {
-    const offsets = lineOffsets(n);
-    // The ring alone (radialHalfRoom without the wedge) bounds each line's
-    // room, the more the further it lies off the radius, and so bounds
-    // what any angle shows.
-    const ring = offsets.map((y) => {
-      const far = Math.abs(y) + LABEL_LINE_PX / 2;
-      const outer = area.outer * area.outer - far * far;
-      return outer > 0
-        ? Math.min(area.mid - area.inner, Math.sqrt(outer) - area.mid)
-        : -Infinity;
+  ends.push(chars.length);
+  const word = (i, k) => chars.slice(starts[i], starts[i] + k).join("");
+  // For each word, the widths that cut() gives, as far as they are measured.
+  const cuts = starts.map(() => []);
+  // What cut() needs next for word i and the words near it, as [word, k].
+  const nextCuts = (i) => {
+    const near = [...starts.keys()].slice(i - (i % CUT_STEP)).slice(0, CUT_STEP);
+    return near.flatMap((j) => {
+      const known = cuts[j].length;
+      const count = Math.min(CUT_STEP, ends[j] - starts[j] - known);
+      return Array.from({ length: count }, (_, n) => [j, known + n + 1]);
     });
-    if (!ring.every((h) => h >= 0)) break;
-    const bound = breakTitle(title, radialFits(area.mid, ring, offsets));
-    if (!bound || bound.count <= (best ? best.count : floor)) continue;
-    const tried = new Set();
-    let room = false;
-    for (const at of angles()) {
-      const across = offsets.map((y) => (at < 180 ? y : -y));
-      const halves = across.map((t) => roomAt(at, t));
-      if (!halves.every((h) => h >= 0)) continue;
-      room = true;
-      // Angles alike for the lines (most of a wide wedge) are tried once.
-      const key = `${at < 180} ${halves.join(" ")}`;
-      if (tried.has(key)) continue;
-      tried.add(key);
-      const shown = breakTitle(title, radialFits(area.mid, halves, across));
-      if (shown && shown.count > (best ? best.count : floor)) {
-        best = { ...shown, at, across };
-        if (best.count >= bound.count) break;
-      }
-    }
-    if (!room || (best && best.whole)) break;
-  }
-  return best;
-}
-
-// The layout of a radialBlock: a box per line (see radialLineBox).
-function radialBlockLayout(center, area, block, widthOf) {
-  return {
-    orientation: "radial",
-    lines: block.lines.map((text, k) => {
-      const width = widthOf(text);
-      const t = block.across[k];
-      const shift = centeringShift(
-        area.mid,
-        width / 2,
-        t - LABEL_LINE_PX / 2,
-        t + LABEL_LINE_PX / 2
-      );
-      const y = block.at < 180 ? t : -t;
-      return radialLineBox(center, block.at, text, width, area.mid - shift, y);
-    }),
   };
+  const cutText = ([i, k]) => word(i, k) + ELLIPSIS;
+  const keep = (next, widths) =>
+    next.forEach(([i], n) => cuts[i].push(widths[n]));
+  // Each call of `measure` makes the page lay out, so one gives all that most
+  // titles need.
+  const next = nextCuts(0);
+  const [space, ...widths] = measure([
+    " ",
+    ...starts.map((from, i) => word(i, ends[i] - from)),
+    ...next.map(cutText),
+  ]);
+  keep(next, widths.splice(starts.length));
+  const cut = (i, k) => {
+    while (cuts[i].length < k) {
+      const more = nextCuts(i);
+      keep(more, measure(more.map(cutText)));
+    }
+    return cuts[i][k - 1];
+  };
+  const places = [0];
+  widths.forEach((width, i) => places.push(places[i] + width + space));
+  const span = (i, j) => places[j] - places[i] - space;
+  return { chars, starts, ends, places, span, cut };
 }
 
-// Half the angle an arc line centered at `at` may span within `runs` (see
-// arcRuns): to the nearer end of the run holding `at`, at most half of
-// ARC_MAX_DEG; 0 when no run holds it.
-function arcHalfSpan(runs, at) {
-  for (const [from, to] of runs) {
-    if (from <= at && at <= to) {
-      return Math.min(at - from, to - at, ARC_MAX_DEG / 2);
-    }
+// Words `i` to `j` - 1 of `title` as text.
+const wordsText = ({ chars, starts, ends }, i, j) =>
+  chars.slice(starts[i], ends[j - 1]).join("");
+
+// The number of the word after the last one that a line `room` wide holds, from
+// word `i` on: `i` itself when it holds none.
+function fitWords({ starts, span }, i, room) {
+  let j = i;
+  while (j < starts.length && span(i, j + 1) <= room) j++;
+  return j;
+}
+
+// How many characters of word `i` show with an ellipsis in `room`: the most, as
+// one more can take less room, where it changes the form of the last. The whole
+// word counts, unless the title ends with it.
+function fitCut({ starts, ends, cut }, i, room) {
+  const most = ends[i] - starts[i] - (i === starts.length - 1 ? 1 : 0);
+  let fits = 0;
+  // Past CUT_STEP that do not fit, no more are tried.
+  for (let k = 1; k <= most && k - fits <= CUT_STEP; k++) {
+    if (cut(i, k) <= room) fits = k;
+  }
+  return fits;
+}
+
+// How many of the title's characters show once a last line `room` wide holds
+// what fits from word `i` on: all of them, else those before an ellipsis, a
+// space before it not counted. 0 when the line holds nothing.
+function fitLast(title, i, room) {
+  const { chars, starts, places, span } = title;
+  if (span(i, starts.length) <= room) return chars.length;
+  for (let j = fitWords(title, i, room); j >= i; j--) {
+    const count = fitCut(title, j, room - (places[j] - places[i]));
+    if (count > 0) return starts[j] + count;
   }
   return 0;
 }
 
-// The room of an arc line on the circle of `radius` spanning at most
-// `half` degrees either side of its middle: that arc's length.
-const arcLineRoom = (radius, half) => toRadians(2 * half) * radius;
-
-// The tests of the widths of lines (see breakTitle) with `rooms`.
-function roomFits(rooms) {
-  return rooms.map((room) => (width) => width + LABEL_SLACK_PX <= room);
+// The most of `title` that exactly rooms.length lines show, line k at most
+// rooms[k] wide: every line but the last holds whole words, and only the last
+// may cut one. The word each line starts with (`first`) and how many of the
+// title's characters show (`count`), or null when a line stays empty.
+function fillLines(title, rooms) {
+  const last = rooms.length - 1;
+  const first = [0];
+  // The last word that line k may start with, so that each line after it
+  // gets a word.
+  const latest = rooms.map((_, k) => title.starts.length - 1 - last + k);
+  if (latest[0] < 0) return null;
+  let k = 0;
+  // Each line takes all the words it can. When the next one then has no room
+  // for a word, it starts a word earlier: `latest` only ever shrinks, so this
+  // ends.
+  while (k >= 0) {
+    const i = first[k];
+    if (k === last) {
+      const count = fitLast(title, i, rooms[k]);
+      if (count > 0) return { first, count };
+    } else {
+      const next = Math.min(fitWords(title, i, rooms[k]), latest[k + 1]);
+      if (next > i) {
+        first[++k] = next;
+        continue;
+      }
+    }
+    latest[k] = i - 1;
+    first.length = k--;
+  }
+  return null;
 }
 
-// The tests of the widths of arc lines (see breakTitle) on circles of
-// `radii`, each spanning at most twice its angle in `halves`.
-function arcFits(radii, halves) {
-  return roomFits(radii.map((r, k) => arcLineRoom(r, halves[k])));
-}
-
-// Whether `rooms` has at least as much room as `than` on every line.
-const roomsCover = (rooms, than) => rooms.every((x, k) => x >= than[k]);
-
-// Of `items`, those that no other one is as good as in every way
-// (`asGood(b, a)`); of items alike, the first.
-function frontier(items, asGood) {
-  return items.filter(
-    (a, k) =>
-      !items.some((b, m) => m !== k && asGood(b, a) && (m < k || !asGood(a, b)))
+// The texts of the lines that fillLines found.
+function linesText(title, { first, count }) {
+  const { chars, starts } = title;
+  const last = first.length - 1;
+  const rest = chars.slice(starts[first[last]], count).join("");
+  return first.map((i, k) =>
+    k < last
+      ? wordsText(title, i, first[k + 1])
+      : rest + (count < chars.length ? ELLIPSIS : "")
   );
 }
 
-// The distances D that arcBlock places `count` arc lines' outermost and
-// innermost circles at, mid + D and mid - D about the ring's middle
-// radius: from LABEL_LINE_PX apart for each pair of lines, ARC_LATTICE_PX
-// further at a time, while both line boxes stay ARC_CLEAR_PX inside the
-// ring.
-function arcSeparations(area, count) {
-  const separations = [];
-  for (let k = 0; ; k++) {
-    const d = ((count - 1) * LABEL_LINE_PX) / 2 + k * ARC_LATTICE_PX;
-    const reach = d + LABEL_LINE_PX / 2 + ARC_CLEAR_PX;
-    if (area.mid - reach < area.inner || area.mid + reach > area.outer) {
-      return separations;
+// The ways to break the whole title into `count` lines at most `room` wide:
+// each line's text and width, the ways with the narrowest lines first.
+function titleBreaks(title, count, room) {
+  const { starts, span } = title;
+  const words = starts.length;
+  const found = [];
+  const add = (i, lines) => {
+    const left = count - lines.length;
+    for (let j = left > 1 ? i + 1 : words; j <= words - left + 1; j++) {
+      const width = span(i, j);
+      if (width > room) return;
+      const next = [...lines, { text: wordsText(title, i, j), width }];
+      if (left > 1) add(j, next);
+      else found.push(next);
     }
-    separations.push(d);
-  }
+  };
+  add(0, []);
+  const widest = (lines) => Math.max(...lines.map(({ width }) => width));
+  return found.sort((a, b) => widest(a) - widest(b));
 }
 
-// The arrangements of `count` arc lines from the circle of radius `top` in
-// that arcBlock tries at one angle, outermost first: line j on the circle
-// LABEL_LINE_PX inside line j - 1's, then `shift` ARC_LATTICE_PX further
-// in, the shifts never shrinking from line to line, 0 for the outermost
-// and `steps` for the innermost. So no two lines overlap, and the
-// innermost circle is fixed. `roomOf(r)` is the room on the circle of
-// radius r at that angle; `mostFrom(j, i)` bounds line j's at shift i or
-// more. Each arrangement is its circles and their rooms. One with at least
-// as much room on every circle is kept for every arrangement there is: a
-// line further in only when it has more room than at every shift between
-// it and the line before's, and a start of an arrangement only when no
-// other with its last line no further in has as much room on every line.
-// With `free` false (nothing to avoid but the wedge's edges and cuts, so
-// no circle has less room than a circle inside it; see arcRuns), that is
-// the lines packed LABEL_LINE_PX apart from the outermost alone.
-function arcArrangements(count, top, steps, roomOf, mostFrom, free) {
-  const radiusOf = (j, i) => top - j * LABEL_LINE_PX - i * ARC_LATTICE_PX;
-  const bottom = radiusOf(count - 1, steps);
-  if (!free) {
-    const radii = Array.from({ length: count }, (_, j) =>
-      j === count - 1 ? bottom : radiusOf(j, 0)
-    );
-    const rooms = radii.map(roomOf);
-    return rooms.every((room) => room > 0) ? [{ radii, rooms }] : [];
-  }
-  const [outer, inner] = [roomOf(top), roomOf(bottom)];
-  if (!(outer > 0 && inner > 0)) return [];
-  let starts = [{ shift: 0, radii: [top], rooms: [outer] }];
-  for (let j = 1; j < count - 1; j++) {
-    const next = [];
-    for (const { shift, radii, rooms } of starts) {
-      let most = 0;
-      for (let i = shift; i <= steps && mostFrom(j, i) > most; i++) {
-        const r = radiusOf(j, i);
-        const room = roomOf(r);
-        if (room > most) {
-          most = room;
-          next.push({
-            shift: i,
-            radii: [...radii, r],
-            rooms: [...rooms, room],
-          });
-        }
+// The offsets of the middles of `count` lines `pitch` apart about their
+// common middle, in reading order.
+const lineOffsets = (count, pitch) =>
+  Array.from({ length: count }, (_, k) => (k - (count - 1) / 2) * pitch);
+
+// What lines of text keep out of: a convex region of the points (x, y) with
+// x * nx + y * ny < d for each of its `planes`, with its corners.
+function block(planes) {
+  const corners = [];
+  for (const [k, a] of planes.entries()) {
+    for (const b of planes.slice(k + 1)) {
+      const cross = a.nx * b.ny - a.ny * b.nx;
+      if (Math.abs(cross) < 1e-9) continue;
+      const x = (a.d * b.ny - b.d * a.ny) / cross;
+      const y = (a.nx * b.d - b.nx * a.d) / cross;
+      if (planes.every((p) => p.nx * x + p.ny * y <= p.d + 1e-6)) {
+        corners.push([x, y]);
       }
     }
-    starts = frontier(
-      next,
-      (b, a) => b.shift <= a.shift && roomsCover(b.rooms, a.rooms)
-    );
   }
-  return frontier(
-    starts.map(({ radii, rooms }) => ({
-      radii: [...radii, bottom],
-      rooms: [...rooms, inner],
-    })),
-    (b, a) => roomsCover(b.rooms, a.rooms)
+  return { planes, corners };
+}
+
+// The block of a convex shape with corners `points`, `edge` px larger all
+// round, with its middle: the angle it lies at, its place, and how far the
+// shape reaches from it.
+function shapeBlock(points, edge) {
+  const [mx, my] = [0, 1].map(
+    (axis) => points.reduce((sum, p) => sum + p[axis], 0) / points.length
   );
-}
-
-// The distances apart that arcBlock tries `count` arc lines at in `area`:
-// LABEL_LINE_PX, then ARC_SPREAD_STEP_PX more at a time, while the
-// outermost and innermost line boxes, about the ring's middle radius,
-// stay ARC_CLEAR_PX inside the ring. Spread apart, the outer lines grow
-// longer and the inner ones shorter.
-function arcPitches(area, count) {
-  const pitches = [];
-  for (let pitch = LABEL_LINE_PX; ; pitch += ARC_SPREAD_STEP_PX) {
-    const reach = ((count - 1) / 2) * pitch + LABEL_LINE_PX / 2 + ARC_CLEAR_PX;
-    if (area.mid - reach < area.inner || area.mid + reach > area.outer) {
-      return pitches;
-    }
-    pitches.push(pitch);
-  }
-}
-
-// An arc label of 2 to LABEL_MAX_LINES lines on concentric circles whose
-// outermost and innermost center on the ring's middle radius, the first
-// line on the side the glyph tops point to, each centered on one angle and
-// within the run of angles at which its line box lies in `area` (see
-// arcRuns), tried at angles across the wedge from its middle outward. Of
-// those showing more than `floor` of `title`'s characters (see
-// breakTitle), the fewest lines that show the most; or null. For each
-// number of lines, the circles are first evenly apart (see arcPitches),
-// closest together first. Unless that shows the whole title, three or
-// more lines are then also placed on any circles of a lattice
-// ARC_LATTICE_PX fine (see arcSeparations and arcArrangements), where a
-// line between the outermost and innermost may sit off even spacing
-// (only those two are bound, through the radial midpoint);
-// the label takes them only when they show more.
-function arcBlock(area, title, floor) {
-  const angles = blockAngles(area, arcAngle);
-  const runs = new Map();
-  const runsAt = (radius) => {
-    if (!runs.has(radius)) runs.set(radius, arcRuns(area, radius));
-    return runs.get(radius);
-  };
-  // The most a line on the circle of `radius` spans either side of its
-  // middle, at any angle.
-  const widest = (radius) =>
-    Math.max(
-      0,
-      ...runsAt(radius).map(([from, to]) =>
-        Math.min((to - from) / 2, ARC_MAX_DEG / 2)
-      )
-    );
-  const most = Math.min(LABEL_MAX_LINES, title.words.length);
-  // Whether the wedge's angles lie on the lower half, the upper or both.
-  let sidesFound = null;
-  const sides = () =>
-    (sidesFound = sidesFound || [...new Set(angles().map(isLowerHalf))]);
-  // Lines whose spans lie within those tried at another angle show no
-  // more (breakTitle shows no less in longer lines), so they are skipped.
-  const within = (a, b) =>
-    a.lower === b.lower && a.halves.every((h, k) => h <= b.halves[k]);
-  let best = null;
-  let lattice = null;
-  for (let n = 2; n <= most && !(best && best.whole); n++) {
-    const pitches = arcPitches(area, n);
-    if (pitches.length === 0) break;
-    for (const pitch of pitches) {
-      const offsets = lineOffsets(n, pitch);
-      // Outermost first where the tops point away from the center.
-      const radiiOf = (lower) =>
-        offsets.map((y) => area.mid + (lower ? y : -y));
-      // Each line's widest span on its circle bounds what any angle on
-      // that half shows.
-      let bound = null;
-      for (const lower of sides()) {
-        const radii = radiiOf(lower);
-        const upper = breakTitle(title, arcFits(radii, radii.map(widest)));
-        if (upper && !(bound && bound.count >= upper.count)) bound = upper;
-      }
-      if (!bound || bound.count <= (best ? best.count : floor)) continue;
-      const radiiOn = [radiiOf(false), radiiOf(true)];
-      // The spans tried, none within another.
-      let tried = [];
-      for (const at of angles()) {
-        const lower = isLowerHalf(at);
-        const radii = radiiOn[+lower];
-        const halves = radii.map((r) => arcHalfSpan(runsAt(r), at));
-        if (!halves.every((h) => h > 0)) continue;
-        const here = { lower, halves };
-        if (tried.some((seen) => within(here, seen))) continue;
-        tried = [...tried.filter((seen) => !within(seen, here)), here];
-        const shown = breakTitle(title, arcFits(radii, halves));
-        if (shown && shown.count > (best ? best.count : floor)) {
-          best = { ...shown, at, radii, halves };
-          if (best.count >= bound.count) break;
-        }
-      }
-      if (best && best.whole) break;
-    }
-    if (n >= 3 && !(best && best.whole)) {
-      lattice = lattice || arcLatticeRooms(area, angles, runsAt);
-      best = arcLatticeBlock(area, title, n, best, floor, angles, lattice);
-    }
-  }
-  return best;
-}
-
-// The room (see arcLineRoom) on each circle of arcBlock's lattice (the
-// ring's middle radius, ARC_LATTICE_PX in or out at a time) at each of its
-// angles, found once per angle, as the lattice tries each circle at each
-// angle for many arrangements: `room(r, k)` for the circle of radius r and
-// the k-th angle. `covered(k)` tells whether a nearer angle on the same
-// half (one of the last ARC_COVER_ANGLES not covered) has at least as much
-// room on every circle, so no arrangement shows more at the k-th; ask it
-// of the angles in order. `angles` and `runsAt` are arcBlock's.
-function arcLatticeRooms(area, angles, runsAt) {
-  const below = Math.ceil((area.mid - area.inner) / ARC_LATTICE_PX);
-  const count = below + Math.ceil((area.outer - area.mid) / ARC_LATTICE_PX) + 1;
-  const rows = new Map();
-  const row = (k) => {
-    if (!rows.has(k)) {
-      const at = angles()[k];
-      const rooms = new Float64Array(count);
-      for (let i = 0; i < count; i++) {
-        const r = area.mid + (i - below) * ARC_LATTICE_PX;
-        rooms[i] = arcLineRoom(r, arcHalfSpan(runsAt(r), at));
-      }
-      rows.set(k, rooms);
-    }
-    return rows.get(k);
-  };
-  const uncovered = [];
-  const covers = new Map();
+  const planes = points.map(([x, y], k) => {
+    const [x1, y1] = points[(k + 1) % points.length];
+    const length = Math.hypot(x1 - x, y1 - y);
+    const out = (y1 - y) * (x - mx) + (x - x1) * (y - my) > 0 ? 1 : -1;
+    const nx = (out * (y1 - y)) / length;
+    const ny = (out * (x - x1)) / length;
+    return { nx, ny, d: nx * x + ny * y + edge };
+  });
+  const { corners } = block(planes);
   return {
-    room: (r, k) => row(k)[Math.round((r - area.mid) / ARC_LATTICE_PX) + below],
-    covered: (k) => {
-      if (!covers.has(k)) {
-        const [rooms, lower] = [row(k), isLowerHalf(angles()[k])];
-        const covered = uncovered.some(
-          (j) =>
-            isLowerHalf(angles()[j]) === lower &&
-            rooms.every((room, i) => room <= rows.get(j)[i])
-        );
-        if (!covered) {
-          uncovered.push(k);
-          if (uncovered.length > ARC_COVER_ANGLES) uncovered.shift();
-        }
-        covers.set(k, covered);
-      }
-      return covers.get(k);
-    },
-    runsAt,
+    planes,
+    corners,
+    at: pointDegrees([mx, my]),
+    middle: [mx, my],
+    reach: Math.max(...corners.map(([x, y]) => Math.hypot(x - mx, y - my))),
   };
 }
 
-// arcBlock's `count` lines on the lattice (see arcSeparations and
-// arcArrangements) when they show more of `title` than `best` (or than
-// `floor` without one), the fewest circles apart first, then at the angle
-// nearest the middle; else `best`. `angles` is arcBlock's, and `lattice`
-// its arcLatticeRooms.
-function arcLatticeBlock(area, title, count, best, floor, angles, lattice) {
-  const { runsAt } = lattice;
-  const roomMost = (radius) =>
-    Math.max(
-      0,
-      ...runsAt(radius).map(([from, to]) =>
-        arcLineRoom(radius, Math.min((to - from) / 2, ARC_MAX_DEG / 2))
-      )
-    );
-  const sides = [...new Set(angles().map(isLowerHalf))];
-  const shownMost = () => (best ? best.count : floor);
-  for (const d of arcSeparations(area, count)) {
-    const top = area.mid + d;
-    const steps = Math.round(
-      (2 * d - (count - 1) * LABEL_LINE_PX) / ARC_LATTICE_PX
-    );
-    // The most room line j has at shift i or more, at any angle, and so
-    // the most each line has.
-    const mostAt = Array.from({ length: count }, (_, j) => {
-      const at = new Float64Array(steps + 2);
-      for (let i = steps; i >= 0; i--) {
-        const r = top - j * LABEL_LINE_PX - i * ARC_LATTICE_PX;
-        at[i] = Math.max(at[i + 1], roomMost(r));
-      }
-      return at;
+// The blocks at the round corners of a wedge `shape` in `band`, seen `inset` px
+// inside it (see wedgeCorners): each lies beyond the straight line that touches
+// the middle of the corner's arc.
+function cornerBlocks(band, shape, inset) {
+  const { sides, corners } = wedgeCorners(band, shape, inset);
+  return corners.flatMap(([r, c], end) =>
+    sides.map((side, k) => {
+      const way = k === 0 ? 1 : -1;
+      const { line, at } = sideAt(side, r, c);
+      const [x, y] = polar(0, r, way * at);
+      // Out of the corner: as far along the radius as away from the side.
+      const [rx, ry] = polar(0, end === 0 ? 1 : -1, way * at);
+      const a = toRadians(way * line.at);
+      const [ox, oy] = [rx - way * Math.cos(a), ry - way * Math.sin(a)];
+      const scale = c / Math.hypot(ox, oy);
+      const [nx, ny] = [ox * scale, oy * scale];
+      const points = [
+        [1, 0.5],
+        [2, 0.5],
+        [2, -0.5],
+        [1, -0.5],
+      ].map(([out, across]) => [
+        x + out * nx - across * ny,
+        y + out * ny + across * nx,
+      ]);
+      return shapeBlock(points, 0);
+    })
+  );
+}
+
+// The block of the "+N" mark at angle `at` in `band`, as overflowMark draws
+// it: a polygon around its disc.
+function markBlock(at, band) {
+  const [x, y] = polar(0, (band.inner + band.outer) / 2, at);
+  const sides = 16;
+  const reach = (markRadius(band) + 0.5) / Math.cos(Math.PI / sides);
+  const points = Array.from({ length: sides }, (_, k) => {
+    const [dx, dy] = polar(0, reach, (360 * k) / sides);
+    return [x + dx, y + dy];
+  });
+  return shapeBlock(points, 0);
+}
+
+// The blocks beside a wedge `shape`, one for each line of its two `sides`
+// (see wedgeSides): from the line back to the middle of what the wedge leaves
+// of the turn. So together they hold everything beside the wedge, also when it
+// takes more than half the dial.
+function sideBlocks(shape, sides) {
+  const half = (360 - (shape.a1 - shape.a0)) / 2;
+  // The points before (`way` 1) or after (-1) the ray at angle `at`, and up
+  // to `d` px beyond it.
+  const beside = (at, way, d) => {
+    const a = toRadians(at);
+    return { nx: way * Math.cos(a), ny: way * Math.sin(a), d };
+  };
+  return sides.flatMap((lines, k) => {
+    const way = k === 0 ? 1 : -1;
+    return lines.map((line) => {
+      const at = way * line.at;
+      return block([
+        beside(at, way, line.offset),
+        beside(at - way * half, -way, 1),
+        // Not on the far side of the dial's center.
+        beside(at - (way * half) / 2 + 90, 1, 10),
+      ]);
     });
-    const most = mostAt.map((at, j) =>
-      j === 0 ? roomMost(top) : j === count - 1 ? at[steps] : at[0]
-    );
-    let bound = null;
-    for (const lower of sides) {
-      const rooms = lower ? [...most].reverse() : most;
-      const upper = breakTitle(title, roomFits(rooms));
-      if (upper && !(bound && bound.count >= upper.count)) bound = upper;
-    }
-    if (!bound || bound.count <= shownMost()) continue;
-    // The rooms tried, none within another's.
-    let tried = [];
-    for (const [k, at] of angles().entries()) {
-      if (lattice.covered(k)) continue;
-      const lower = isLowerHalf(at);
-      const roomOf = (r) => lattice.room(r, k);
-      const mostFrom = (j, i) => mostAt[j][i];
-      let done = false;
-      const arrangements = arcArrangements(
-        count,
-        top,
-        steps,
-        roomOf,
-        mostFrom,
-        area.exclusions.length > 0
-      );
-      for (const placed of arrangements) {
-        // Outermost first where the tops point away from the center.
-        const radii = lower ? [...placed.radii].reverse() : placed.radii;
-        const here = {
-          lower,
-          rooms: lower ? [...placed.rooms].reverse() : placed.rooms,
-        };
-        const within = (seen) =>
-          seen.lower === here.lower && roomsCover(seen.rooms, here.rooms);
-        if (tried.some(within)) continue;
-        tried = [
-          ...tried.filter(
-            (seen) =>
-              !(seen.lower === here.lower && roomsCover(here.rooms, seen.rooms))
-          ),
-          here,
-        ];
-        const shown = breakTitle(title, roomFits(here.rooms));
-        if (shown && shown.count > shownMost()) {
-          const halves = radii.map((r) => arcHalfSpan(runsAt(r), at));
-          best = { ...shown, at, radii, halves };
-          done = best.count >= bound.count;
-          if (done) break;
-        }
-      }
-      if (done) break;
-    }
-    if (best && best.whole) break;
-  }
-  return best;
+  });
 }
 
-// The layout of an arcBlock: a track per line (see arcTrack), each
-// centered on the label's angle. `id` names the tracks.
-function arcBlockLayout(center, block, id) {
-  const lower = isLowerHalf(block.at);
+// Where a wedge `shape` has room for a name of one of NAME_SIZES: between two
+// radii and two sides, inside its round `corners` (see cornerBlocks) and clear
+// of `blocks`. The white outline, `edge` px, counts as the wedge's edge.
+function nameArea(size, band, shape, corners, blocks, edge) {
+  const sides = wedgeSides(shape, size.sides + edge);
+  // The angles between which the wedge is free at radius `r`.
+  const from = (r) => sideAt(sides[0], r).at;
+  const to = (r) => -sideAt(sides[1], r).at;
+  const inner = band.inner + size.ends + edge;
+  const outer = band.outer - size.ends - edge;
+  const mid = (band.inner + band.outer) / 2;
   return {
-    orientation: "arc",
-    lines: block.lines.map((text, k) => ({
+    size,
+    shape,
+    inner,
+    outer,
+    mid,
+    middle: (from(mid) + to(mid)) / 2,
+    from,
+    to,
+    blocks,
+    around: [...corners, ...blocks],
+    beside: [...sideBlocks(shape, sides), ...corners, ...blocks],
+  };
+}
+
+// The angles at which a slanted or curved name is tried in `area`: the
+// wedge's middle, then those NAME_STEP_DEG apart on either side of it.
+function nameAngles({ middle, shape }) {
+  const angles = [middle];
+  for (let k = 1; k * NAME_STEP_DEG < 360; k++) {
+    for (const at of [middle - k * NAME_STEP_DEG, middle + k * NAME_STEP_DEG]) {
+      if (at > shape.a0 && at < shape.a1) angles.push(at);
+    }
+  }
+  return angles;
+}
+
+// `stretches` ([from, to] each) without what lies between `low` and `high`.
+function without(stretches, low, high) {
+  const left = [];
+  for (const [from, to] of stretches) {
+    if (Math.min(low, to) > from) left.push([from, Math.min(low, to)]);
+    if (Math.max(high, from) < to) left.push([Math.max(high, from), to]);
+  }
+  return left;
+}
+
+// The longest stretch centered on `at` that lies within one of `stretches`.
+function roomAround(stretches, at) {
+  for (const [from, to] of stretches) {
+    if (from < at && at < to) return 2 * Math.min(at - from, to - at);
+  }
+  return 0;
+}
+
+// The part of a line of text along (ux, uy), its box between `top` and `bottom`
+// across it, that the block `one` takes, or null.
+function blockSpan(one, ux, uy, top, bottom) {
+  const { planes, corners, middle, reach } = one;
+  if (middle) {
+    const across = middle[1] * ux - middle[0] * uy;
+    if (across + reach < top || across - reach > bottom) return null;
+  }
+  let [from, to] = [Infinity, -Infinity];
+  for (const across of [top, bottom]) {
+    let [low, high] = [-1e6, 1e6];
+    for (const { nx, ny, d } of planes) {
+      const slope = nx * ux + ny * uy;
+      const rest = d - (ny * ux - nx * uy) * across;
+      if (Math.abs(slope) < 1e-9) {
+        if (rest <= 0) high = -1e6;
+      } else if (slope > 0) high = Math.min(high, rest / slope);
+      else low = Math.max(low, rest / slope);
+    }
+    if (low < high) [from, to] = [Math.min(from, low), Math.max(to, high)];
+  }
+  for (const [x, y] of corners) {
+    const across = y * ux - x * uy;
+    if (across <= top || across >= bottom) continue;
+    const along = x * ux + y * uy;
+    [from, to] = [Math.min(from, along), Math.max(to, along)];
+  }
+  return from < to ? [from, to] : null;
+}
+
+// Where a straight line of text has room in `area`: the stretches along it,
+// when it is turned by `turn` degrees and its middle runs `across` px down
+// from the dial's center.
+function lineStretches(area, turn, across) {
+  const { inner, outer, beside, size } = area;
+  const [top, bottom] = [across - size.line / 2, across + size.line / 2];
+  const far = Math.max(-top, bottom);
+  if (far >= outer) return [];
+  const reach = Math.sqrt(outer * outer - far * far);
+  let free = [[-reach, reach]];
+  const near = Math.max(0, top, -bottom);
+  if (near < inner) {
+    const hole = Math.sqrt(inner * inner - near * near);
+    free = without(free, -hole, hole);
+  }
+  const a = toRadians(turn);
+  const [ux, uy] = [Math.cos(a), Math.sin(a)];
+  for (const one of beside) {
+    const span = blockSpan(one, ux, uy, top, bottom);
+    if (span) free = without(free, ...span);
+  }
+  return free;
+}
+
+// The angles that a block takes between the radii `low` and `high`, or null.
+function blockTurn({ planes, corners, at }, low, high) {
+  let [from, to] = [Infinity, -Infinity];
+  const add = (x, y) => {
+    const off = signedDegrees(pointDegrees([x, y]), at);
+    [from, to] = [Math.min(from, off), Math.max(to, off)];
+  };
+  for (const [x, y] of corners) {
+    const r = Math.hypot(x, y);
+    if (r > low && r < high) add(x, y);
+  }
+  for (const r of [low, high]) {
+    for (const { nx, ny, d } of planes) {
+      if (Math.abs(d) >= r) continue;
+      const along = Math.sqrt(r * r - d * d);
+      for (const s of [-along, along]) {
+        const [x, y] = [nx * d - ny * s, ny * d + nx * s];
+        if (planes.every((p) => p.nx * x + p.ny * y <= p.d + 1e-6)) add(x, y);
+      }
+    }
+  }
+  return from < to ? [at + from, at + to] : null;
+}
+
+// Where a line of text on the circle of radius `r` has room in `area`: the
+// stretches of angles.
+function circleStretches(area, r) {
+  const { inner, outer, from, to, around, size } = area;
+  const [low, high] = [r - size.line / 2, r + size.line / 2];
+  if (low < inner || high > outer) return [];
+  let free = from(low) < to(low) ? [[from(low), to(low)]] : [];
+  for (const one of around) {
+    const span = blockTurn(one, low, high);
+    if (span) free = without(free, ...span);
+  }
+  return free;
+}
+
+// The place nearest to `x` for the common middle of lines `widths` wide, each
+// in one of its `stretches`, or null.
+function commonMiddle(stretches, widths, x) {
+  let places = [[-Infinity, Infinity]];
+  for (const [k, width] of widths.entries()) {
+    places = places.flatMap(([from, to]) =>
+      stretches[k]
+        .map(([low, high]) => [
+          Math.max(from, low + width / 2),
+          Math.min(to, high - width / 2),
+        ])
+        .filter(([low, high]) => low <= high)
+    );
+  }
+  let nearest = null;
+  for (const [from, to] of places) {
+    const near = Math.max(from, Math.min(to, x));
+    if (nearest === null || Math.abs(near - x) < Math.abs(nearest - x)) {
+      nearest = near;
+    }
+  }
+  return nearest;
+}
+
+// The whole title on level lines in `area`: on the fewest lines, up to
+// LEVEL_LINES, as near to the wedge's middle as they fit, NAME_STEP_PX by
+// NAME_STEP_PX down the dial; or null. Each line is { text, width, x, y }
+// with its middle, in px.
+function levelName(area, title) {
+  const { size, shape, inner, outer } = area;
+  const [mx, my] = polar(0, area.mid, area.middle);
+  // How far the wedge reaches: to its corners, or to the dial's top, right,
+  // bottom or left when it lies across it.
+  const turns = [90, 180, 270].filter((at) => at > shape.a0 && at < shape.a1);
+  const corners = [shape.a0, ...turns, shape.a1].flatMap((at) => [
+    polar(0, inner, at),
+    polar(0, outer, at),
+  ]);
+  const [xs, ys] = [0, 1].map((axis) => corners.map((p) => p[axis]));
+  const wide = Math.max(...xs) - Math.min(...xs);
+  const reach = Math.max(my - Math.min(...ys), Math.max(...ys) - my);
+  // The lines' middles lie on a grid of a quarter of a pixel, so lines that
+  // are tried at several heights share their stretches.
+  const known = new Map();
+  const stretchesAt = (quarter) => {
+    if (!known.has(quarter)) {
+      known.set(quarter, lineStretches(area, 0, my + quarter / 4));
+    }
+    return known.get(quarter);
+  };
+  const most = Math.min(LEVEL_LINES, title.starts.length);
+  for (let count = 1; count <= most; count++) {
+    const breaks = titleBreaks(title, count, wide / size.px);
+    if (breaks.length === 0) continue;
+    const offsets = lineOffsets(count, size.line);
+    let best = null;
+    for (let k = 0; k * NAME_STEP_PX <= (best ? best.off : reach); k++) {
+      for (const down of k ? [-k * NAME_STEP_PX, k * NAME_STEP_PX] : [0]) {
+        const free = offsets.map((y) => stretchesAt(4 * (down + y)));
+        if (free.some((stretches) => stretches.length === 0)) continue;
+        for (const lines of breaks) {
+          const widths = lines.map(({ width }) => width * size.px);
+          const x = commonMiddle(free, widths, mx);
+          if (x === null) continue;
+          const off = Math.hypot(x - mx, down);
+          if (!best || off < best.off) best = { off, lines, x, y: my + down };
+        }
+      }
+    }
+    if (!best) continue;
+    return {
+      size,
+      turn: 0,
+      lines: best.lines.map(({ text, width }, k) => ({
+        text,
+        width: width * size.px,
+        x: best.x,
+        y: best.y + offsets[k],
+      })),
+    };
+  }
+  return null;
+}
+
+// Whether `found` shows more of the title than `best`, or as much on fewer
+// lines.
+const showsMore = (found, best) =>
+  !best ||
+  found.count > best.count ||
+  (found.count === best.count && found.first.length < best.first.length);
+
+// The title on lines along the radius in `area`, centered on the ring's middle:
+// the most of it, `least` characters or more, on the fewest lines, at the angle
+// nearest to the wedge's middle; or null. Lines run from the center out on the
+// right half of the dial and toward it on the left half, so none is upside
+// down. They are those of levelName, turned by `turn` degrees.
+function slantedName(area, title, least) {
+  const { size, mid } = area;
+  const whole = title.chars.length;
+  const offsets = Array.from({ length: NAME_LINES }, (_, k) =>
+    lineOffsets(k + 1, size.line)
+  );
+  let best = null;
+  for (const angle of nameAngles(area)) {
+    const at = snapTurn(angle) % 360;
+    const [turn, x] = at < 180 ? [at - 90, mid] : [at + 90, -mid];
+    const known = new Map();
+    const roomAt = (y) => {
+      if (!known.has(y)) {
+        known.set(y, roomAround(lineStretches(area, turn, y), x) / size.px);
+      }
+      return known.get(y);
+    };
+    const most =
+      best && best.count === whole
+        ? best.first.length - 1
+        : Math.min(NAME_LINES, title.starts.length);
+    for (let count = 1; count <= most; count++) {
+      const rooms = offsets[count - 1].map(roomAt);
+      // More lines would lie over the same place.
+      if (rooms.some((room) => room === 0)) break;
+      const found = fillLines(title, rooms);
+      if (!found || found.count < least || !showsMore(found, best)) continue;
+      best = { ...found, turn, x };
+      if (found.count === whole) break;
+    }
+    if (best && best.count === whole && best.first.length === 1) break;
+  }
+  if (!best) return null;
+  const { count, first, turn, x } = best;
+  return {
+    size,
+    count,
+    turn,
+    lines: linesText(title, best).map((text, k) => ({
       text,
-      id: `${id}-${k}`,
-      path: arcTrack(center, block.radii[k], block.at, block.halves[k], lower),
+      width: lineWidth(title, best, k) * size.px,
+      x,
+      y: offsets[first.length - 1][k],
     })),
   };
 }
 
-// A wedge's label: its title's best text along the radius (radialLabel,
-// else radialBlock) and along the arc (arcLabel, else arcBlock), each on
-// as few lines as show the most of it. An arc label when the arc shows
-// more of the title than the radius does, else a radial label (see
-// radialLayout, radialBlockLayout, arcLayout and arcBlockLayout), or null
-// when neither shows anything. `trackId` names an arc label's tracks.
-function labelLayout(
-  center,
-  ring,
-  shape,
-  exclusions,
-  summary,
-  widthOf,
-  trackId
-) {
-  const text = labelTitle(summary);
-  if (text === "") return null;
-  const area = labelArea(ring, shape, exclusions);
-  const title = labelWords(text, widthOf);
-  const radialOne = radialLabel(area, text, widthOf);
-  const radial =
-    radialOne && radialOne.whole
-      ? radialOne
-      : radialBlock(area, title, radialOne ? radialOne.count : 0) || radialOne;
-  const shown = radial ? radial.count : 0;
-  // The arc shows no more than the whole title, and a tie stays radial.
-  if (!(radial && radial.whole)) {
-    const arcOne = arcLabel(area, text, widthOf);
-    const arc =
-      arcOne && arcOne.whole
-        ? arcOne
-        : arcBlock(area, title, Math.max(shown, arcOne ? arcOne.count : 0)) ||
-          arcOne;
-    if (arc && arc.count > shown) {
-      return arc.lines
-        ? arcBlockLayout(center, arc, trackId)
-        : arcLayout(center, area, arc, `${trackId}-0`);
+// The width of line `k` of those that fillLines found.
+function lineWidth(title, { first, count }, k) {
+  const { chars, starts, places, span, cut } = title;
+  const i = first[k];
+  if (k < first.length - 1) return span(i, first[k + 1]);
+  if (count === chars.length) return span(i, starts.length);
+  let j = i;
+  while (starts[j + 1] < count) j++;
+  return places[j] - places[i] + cut(j, count - starts[j]);
+}
+
+// Which of the circles `first` to `last` hold the most of `title` when the
+// first line lies on the first and the last on the last of them, any two lines
+// `gap` circles or more apart, and circle i has room for rooms[i]: the circles
+// of up to `most` lines, or null when they can't show `least` characters.
+function chooseCircles(title, rooms, first, last, gap, most, least) {
+  const words = title.starts.length;
+  // For the line set last and each circle: the most words set when that line
+  // lies there or before it, and the circle it then lies on.
+  let set = new Int32Array(last + 1).fill(fitWords(title, 0, rooms[first]));
+  const placed = [new Int32Array(last + 1).fill(first)];
+  let best = null;
+  for (let count = 2; count <= most; count++) {
+    if (last - first < (count - 1) * gap) break;
+    // Another line follows, so it keeps a word.
+    const done = Math.min(set[last - gap], words - 1);
+    const shown = done > 0 ? fitLast(title, done, rooms[last]) : 0;
+    if (shown >= least && (!best || shown > best.shown)) best = { shown, count };
+    if (shown === title.chars.length) break;
+    const [next, where] = [new Int32Array(last + 1), new Int32Array(last + 1)];
+    for (let i = first + (count - 1) * gap; i <= last - gap; i++) {
+      [next[i], where[i]] = [next[i - 1], where[i - 1]];
+      const start = set[i - gap];
+      const end = start > 0 ? fitWords(title, start, rooms[i]) : 0;
+      if (end > start && end > next[i]) [next[i], where[i]] = [end, i];
     }
+    set = next;
+    placed.push(where);
   }
-  if (!radial) return null;
-  return radial.lines
-    ? radialBlockLayout(center, area, radial, widthOf)
-    : radialLayout(center, area, radial);
+  if (!best) return null;
+  const circles = [last];
+  for (let k = best.count - 2; k >= 0; k--) {
+    circles.unshift(placed[k][circles[0] - gap]);
+  }
+  return circles;
+}
+
+// The title on lines along circles about the dial's center in `area`: the most
+// of it, `least` characters or more, on the fewest lines; or null. The lines
+// are centered on one angle, the outermost and innermost as far out and in
+// from the ring's middle, and those between evenly, or where they have the
+// most room. On the dial's lower half they run counter-clockwise with their
+// tops toward the center, else clockwise with their tops outward, so none is
+// upside down. Each line is { text, width, radius, at, way }, `way` 1 for
+// clockwise.
+function curvedName(area, title, least) {
+  const { size, mid, blocks } = area;
+  const gap = Math.ceil(size.line);
+  const spare = (area.outer - area.inner - size.line - gap) / 2;
+  const whole = title.chars.length;
+  const known = new Map();
+  const stretchesAt = (r) => {
+    if (!known.has(r)) known.set(r, circleStretches(area, r));
+    return known.get(r);
+  };
+  // What the angle `turn` holds on the circle of radius `r`, half the dial at
+  // most.
+  const roomIn = (turn, r) => (toRadians(Math.min(turn, 180)) * r) / size.px;
+  // The lines of two or more lie on circles 1 px apart, from the furthest
+  // that the first line may lie on to the furthest for the last.
+  const steps = Math.floor(spare);
+  const far = gap / 2 + steps;
+  const radii =
+    steps < 0
+      ? []
+      : Array.from({ length: gap + 2 * steps + 1 }, (_, i) => mid + far - i);
+  // Calls `each` with the circles that the lines take for each distance
+  // between the first and the last, the closest first. Circle i of `rooms` is
+  // the i-th in reading order.
+  const arrangements = (rooms, most, needed, each) => {
+    for (let k = steps; k >= 0; k--) {
+      const last = radii.length - 1 - k;
+      const args = [k, last, gap, most(), needed()];
+      const circles = chooseCircles(title, rooms, ...args);
+      if (circles) each(circles, k);
+    }
+  };
+  let best = null;
+  const most = () =>
+    best && best.count === whole
+      ? best.first.length - 1
+      : Math.min(NAME_LINES, title.starts.length);
+  const needed = () => (best ? best.count : least);
+  // Without anything in its way, a line has the most room at the middle.
+  for (const angle of blocks.length ? nameAngles(area) : [area.middle]) {
+    if (most() < 1) break;
+    const at = snapTurn(angle);
+    const way = isLowerHalf(at) ? -1 : 1;
+    const room = (r) => roomIn(roomAround(stretchesAt(r), at), r);
+    const consider = (own) => {
+      const found = fillLines(title, own.map(room));
+      if (found && found.count >= least && showsMore(found, best)) {
+        best = { ...found, at, way, radii: own };
+      }
+    };
+    consider([mid]);
+    if (most() < 2 || radii.length === 0) continue;
+    const ordered = way > 0 ? radii : [...radii].reverse();
+    arrangements(ordered.map(room), most, needed, (circles) => {
+      const own = circles.map((i) => ordered[i]);
+      const [from, to] = [own[0], own[own.length - 1]];
+      const apart = (to - from) / (own.length - 1);
+      const even = own.map((_, k) => from + k * apart);
+      consider(even);
+      consider(own);
+    });
+  }
+  if (!best) return null;
+  return {
+    size,
+    count: best.count,
+    lines: linesText(title, best).map((text, k) => ({
+      text,
+      width: lineWidth(title, best, k) * size.px,
+      radius: best.radii[k],
+      at: best.at,
+      way: best.way,
+    })),
+  };
+}
+
+// Whether a curved line at angle `at` lies on the dial's lower half.
+const isLowerHalf = (at) => at >= 90 && at < 270;
+
+// `at`, or the quarter turn it lies just below, so that rounding never turns a
+// name the wrong way round.
+function snapTurn(at) {
+  const turn = Math.ceil(at / 90) * 90;
+  return turn - at < TURN_SNAP_DEG ? turn : at;
+}
+
+// How a wedge shows its event's name `title` (see titleWords): the whole of it
+// on level lines (levelName), else on lines along the radius or on a curve
+// (slantedName and curvedName), else the most of it there, cut; always at the
+// largest size that shows as much, and along the radius when both ways do. Null
+// when not even NAME_MIN_CHARS characters fit. A name that fits at one size
+// fits at each smaller one, so the sizes are tried from the smallest up to the
+// first that fails.
+function nameLayout(title, band, shape, blocks, outlined) {
+  const edge = outlined ? OUTLINE_PX : 0;
+  const corners = cornerBlocks(band, shape, edge);
+  const largest = (find) => {
+    let best = null;
+    for (const size of NAME_SIZES) {
+      const area = nameArea(size, band, shape, corners, blocks, edge);
+      const found = find(area, best ? best.count : NAME_MIN_CHARS);
+      if (!found) break;
+      best = found;
+    }
+    return best;
+  };
+  return (
+    largest((area) => levelName(area, title)) ||
+    largest((area, least) => {
+      const slanted = slantedName(area, title, least);
+      if (slanted && slanted.count === title.chars.length) return slanted;
+      const more = slanted ? slanted.count + 1 : least;
+      return curvedName(area, title, more) || slanted;
+    })
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2572,12 +2503,13 @@ function windowsMeet(a, b) {
   return (a.a1 >= 360 && b.a0 <= 0) || (b.a1 >= 360 && a.a0 <= 0);
 }
 
-// A box at angle `degrees` on the dial, turned with it: `depth` px along the
-// radius, its outer side `outer` px off the dial's center, and across the
-// radius between `start` and `end` px off the radial at `degrees` (later round
-// the dial is positive), as four corners relative to the dial's center (x
-// right, y down).
-function dialBox(outer, start, end, depth, degrees) {
+// A box in the gutter of a dial `size` across, at angle `degrees` and turned
+// with it: `depth` px along the radius, from EDGE_ICON_INSET_PX inside the
+// dial's edge, and across the radius between `start` and `end` px off the radial
+// at `degrees` (later round the dial is positive), as four corners relative to
+// the dial's center (x right, y down).
+function gutterBox(size, start, end, depth, degrees) {
+  const outer = size / 2 - EDGE_ICON_INSET_PX;
   const inner = outer - depth;
   const a = toRadians(degrees);
   const [c, s] = [Math.cos(a), Math.sin(a)];
@@ -2589,26 +2521,20 @@ function dialBox(outer, start, end, depth, degrees) {
   ].map(([x, y]) => [x * c - y * s, x * s + y * c]);
 }
 
-// A box in the gutter of a dial `size` across (see dialBox), starting
-// EDGE_ICON_INSET_PX in off the dial's edge.
-const gutterBox = (size, start, end, depth, degrees) =>
-  dialBox(size / 2 - EDGE_ICON_INSET_PX, start, end, depth, degrees);
-
 // The box of an edge icon `px` across, at angle `degrees` on a dial `size`
 // across: its own square in the gutter (see gutterBox), centered on the
 // radial at `degrees`.
 const edgeIconBox = (size, px, degrees) =>
   gutterBox(size, -px / 2, px / 2, px, degrees);
 
-// Whether an icon is turned a half turn in place, so that its top points
-// toward the dial's center and it does not show upside down on the lower half
-// of the dial: when its `anchor` is after 06:00 and before 18:00. The anchor
-// of an icon in the gutter is the angle of the time it marks (for a travel
-// icon, see trips), which an icon moved off another one no longer sits at.
-// That of a travel icon in its wedge is the wedge's middle angle.
+// Whether an icon in the gutter is turned a half turn in place, so that its top
+// points toward the dial's center and it does not show upside down on the lower
+// half of the dial: when its `anchor` is after 06:00 and before 18:00. The
+// anchor is the angle of the time it marks (for a travel icon, see trips),
+// which an icon moved off another one no longer sits at.
 const isTurned = (anchor) => anchor > 90 && anchor < 270;
 
-// The style that turns the glyph of an icon anchored at `anchor`. The
+// The style that turns the glyph of a gutter icon anchored at `anchor`. The
 // rotation of the element around the glyph is the icon's place, and the
 // turn is about the glyph's own center, so its box stays where it is.
 const turnStyle = (anchor) =>
@@ -2755,23 +2681,28 @@ function edgeObstacles(fixed, size) {
 }
 
 // The travel icons that sit in their trips' wedges on a dial `size` across,
-// each { trip, angle, box }: a box WEDGE_ICON_PX across at the middle angle of
-// the wedge, WEDGE_ICON_INSET_PX inside its outer edge. A trip gets one when
-// the box is WEDGE_ICON_CLEAR_PX or more from both sides of its wedge and
-// overlaps no box of a trip before it, by leave time.
+// each { trip, angle, box }: a level box WEDGE_ICON_PX across, its middle at the
+// middle angle of the wedge, WEDGE_ICON_IN_PX inside its outer edge. A trip
+// gets one when the circle in the box is WEDGE_ICON_CLEAR_PX or more from both
+// sides of its wedge and the box overlaps none of a trip before it, by leave
+// time.
 function layoutWedgeIcons(trips, size) {
   const [band] = ringBands(size, 1);
-  const outer = band.outer - WEDGE_ICON_INSET_PX;
+  const r = band.outer - WEDGE_ICON_IN_PX;
   const half = WEDGE_ICON_PX / 2;
   const icons = [];
   for (const trip of [...trips].sort(byLeaveTime)) {
     const angle = (trip.a0 + trip.a1) / 2;
-    const box = dialBox(outer, -half, half, WEDGE_ICON_PX, angle);
-    const fits = [trip.a0, trip.a1].every((at) => {
-      const side = [polar(0, band.inner, at), polar(0, band.outer, at)];
-      return boxGap(box, side) >= WEDGE_ICON_CLEAR_PX;
-    });
-    if (fits && icons.every((icon) => boxGap(box, icon.box) > 0)) {
+    const side = Math.min(90, (trip.a1 - trip.a0) / 2);
+    if (r * Math.sin(toRadians(side)) < half + WEDGE_ICON_CLEAR_PX) continue;
+    const [x, y] = polar(0, r, angle);
+    const box = [
+      [x - half, y - half],
+      [x + half, y - half],
+      [x + half, y + half],
+      [x - half, y + half],
+    ];
+    if (icons.every((icon) => boxGap(box, icon.box) > 0)) {
       icons.push({ trip, angle, box });
     }
   }
@@ -2908,29 +2839,30 @@ function markReadout(hour, at, whole) {
   return parts.join(" · ");
 }
 
+// The temperature that an hour's weather mark shows, or null when it is missing.
+const markText = ({ whole }) => (whole === null ? null : `${wholeText(whole)}°`);
+
 // The weather mark of a forecast hour that takes one (see isMarkHour):
 // its `angle` (the hour's start), its `icon` (see WEATHER_CONDITIONS), its
-// temperature `text` (null when the temperature is missing, which leaves
-// the icon alone), whose width `widthOf` measures, and its read-out
-// `line`. The icon and the temperature sit side by side along the gutter,
+// temperature `text`, which is `textWidth` px wide (see markText; without one
+// the icon stands alone), and its read-out `line`.
+// The icon and the temperature sit side by side along the gutter,
 // `width` px in all, and the pair is `shift` px later round the dial than
 // centered on the radial at `angle`: then the mean of the icon's center
 // and the temperature's center, the mark's position, is at `angle`. The
 // pair turns as one (see isTurned); in a turned pair the temperature comes
 // first, and the shift is earlier.
-function weatherMark(hour, widthOf) {
+function weatherMark(hour, textWidth) {
   const at = new Date(hour.start);
   const angle = angleOf(at);
-  const whole = hour.whole;
-  const text = whole === null ? null : `${wholeText(whole)}°`;
-  const textWidth = text === null ? 0 : widthOf(text);
+  const text = markText(hour);
   const offset = text === null ? 0 : (textWidth - WEATHER_ICON_PX) / 4;
   const known = WEATHER_CONDITIONS.get(hour.condition);
   return {
     angle,
     icon: known ? known.icon : GENERIC_WEATHER_ICON,
     text,
-    line: markReadout(hour, at, whole),
+    line: markReadout(hour, at, hour.whole),
     width:
       text === null
         ? WEATHER_ICON_PX
@@ -2960,27 +2892,6 @@ function weatherMarksShown(marks, fixed, size) {
     shown.push(mark);
   }
   return shown;
-}
-
-// The mask of a dial-sized element (border-radius 50%) keeping only the
-// ring between `outer` and `inner` pixels in off the dial's edge.
-function ringMask(outer, inner) {
-  return css`
-    -webkit-mask: radial-gradient(
-      closest-side,
-      transparent calc(100% - ${inner}px),
-      #000 calc(100% - ${inner}px),
-      #000 calc(100% - ${outer}px),
-      transparent calc(100% - ${outer}px)
-    );
-    mask: radial-gradient(
-      closest-side,
-      transparent calc(100% - ${inner}px),
-      #000 calc(100% - ${inner}px),
-      #000 calc(100% - ${outer}px),
-      transparent calc(100% - ${outer}px)
-    );
-  `;
 }
 
 // ---------------------------------------------------------------------------
@@ -3037,6 +2948,19 @@ function transitEntries(entries) {
   }
   return list;
 }
+
+// The 24 hours' numbers, upright, their middles on the circle NUMBER_INSET_PX
+// in from the dial's edge.
+const HOUR_NUMBERS = Array.from({ length: 24 }, (_, hour) => {
+  const step = hour % 6 === 0 ? "sixth" : hour % 3 === 0 ? "third" : "";
+  const [x, y] = polar(0, 1, hour * 15);
+  const place = (share) =>
+    `calc(50% + (50% - ${NUMBER_INSET_PX}px) * ${share.toFixed(5)})`;
+  return html`<div
+    class="hour ${step}"
+    style="left: ${place(x)}; top: ${place(y)}"
+  >${hour}</div>`;
+});
 
 class SectographCard extends LitElement {
   static get properties() {
@@ -3242,6 +3166,36 @@ class SectographCard extends LitElement {
     this.leaveWeather();
   }
 
+  // The font that names now show in, which their layout holds for: the font
+  // family and how many of the page's fonts have loaded, or null while the card
+  // is hidden, when nothing can be measured.
+  nameFont() {
+    if (!this.isConnected || typeof document === "undefined") return null;
+    if (this.getClientRects().length === 0) return null;
+    const loaded = this.pageFonts().filter(({ status }) => status === "loaded");
+    return `${loaded.length} ${getComputedStyle(this).fontFamily}`;
+  }
+
+  pageFonts() {
+    return typeof document === "undefined" || !document.fonts
+      ? []
+      : [...document.fonts];
+  }
+
+  // Draws again as each font that is loading now arrives or fails, as names may
+  // then be wider or narrower (see nameFont). Each font tells it itself, as Safari
+  // sends no `loadingdone` and can resolve `document.fonts.ready` too early.
+  // Each font is waited for once, so a render never waits for itself.
+  awaitFonts() {
+    this._awaited = this._awaited || new WeakSet();
+    const update = () => this.requestUpdate();
+    for (const font of this.pageFonts()) {
+      if (font.status !== "loading" || this._awaited.has(font)) continue;
+      this._awaited.add(font);
+      font.loaded.then(update, update);
+    }
+  }
+
   // Keeps the forecast subscription (one `weather/subscribe_forecast`,
   // hourly, through hass.connection) while the card is on the page, on
   // every tick and every new `hass`:
@@ -3445,6 +3399,7 @@ class SectographCard extends LitElement {
 
   updated() {
     this.observeDial();
+    this.awaitFonts();
   }
 
   // Shown again (say, after a view switch overnight), the card catches up
@@ -3559,72 +3514,83 @@ class SectographCard extends LitElement {
     };
   }
 
-  // The tick marks and hour numerals. Each .marking runs across the dial
-  // short of the gutter at both ends, so its tick (the outer 4 % of its
-  // length, 2 % for a quarter tick) lies within the rim, and its numeral
-  // starts NUMERAL_GAP_PX inward of the rim.
-  markings() {
-    let markers = [];
-    let n = 0;
-    for (let i = 0; i < 360; i += 15) {
-      for (let j = 3.75; j < 15; j += 3.75) {
-        markers.push(
-          html`<div
-            class="marking small"
-            style="transform: rotate(${i + j}deg)"
-          ></div>`
-        );
-      }
-      markers.push(
-        html`<div class="marking" style="transform: rotate(${i}deg)">
-          <div style="padding-top: ${SKY_BAND_PX + NUMERAL_GAP_PX}px;">
-            <div
-              class="hour"
-              style="transform-origin: center; transform: rotate(${-i}deg);"
-            >
-              ${n}
-            </div>
-          </div>
-        </div>`
-      );
-      n++;
-    }
-    return markers;
-  }
-
+  // The center: the time and the day on a near-black disc, and around it the
+  // day's ring, coral from the top clockwise to now and gray for the rest. In
+  // the first minute of the day it is gray but for a round dot at the top.
   clock() {
     const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const hours = this.now.getHours();
-    let dayOfWeek = this.now.getDay();
-    let date = this.now.getDate();
-    let hh = hours;
-    let mm = this.now.getMinutes();
-    mm = mm < 10 ? "0" + mm : mm;
-    return html` <div class="wrapper">
+    const minutes = this.now.getMinutes();
+    const mm = String(minutes).padStart(2, "0");
+    const radius = CENTER_PX - DAY_RING_PX / 2;
+    const gone =
+      hours === 0 && minutes === 0
+        ? svg`<circle
+            class="day-dot"
+            cx=${CENTER_PX}
+            cy=${DAY_RING_PX / 2}
+            r=${DAY_RING_PX / 2}
+          ></circle>`
+        : svg`<path
+            class="day-gone"
+            d=${arcPath(CENTER_PX, radius, 0, angleOf(this.now))}
+          ></path>`;
+    return html`<div class="wrapper">
+      <svg viewBox="0 0 ${2 * CENTER_PX} ${2 * CENTER_PX}">
+        <circle
+          class="day-ring"
+          cx=${CENTER_PX}
+          cy=${CENTER_PX}
+          r=${radius}
+        ></circle>
+        ${gone}
+      </svg>
       <div class="clock">
-        <div class="clock-content">
-          <h2 class="time">${hh}:${mm}</h2>
-          <div class="day">${weekdays[dayOfWeek]} ${date}</div>
+        <h2 class="time">${hours}:${mm}</h2>
+        <div class="day">
+          ${weekdays[this.now.getDay()]} ${this.now.getDate()}
         </div>
       </div>
     </div>`;
   }
 
-  // The red hour hand, from the dial's center out to the sky band's outer
-  // edge: like the markings, it runs across the dial short of the gutter at
-  // both ends, so it never paints over an edge icon there.
+  // The coral hand, from the ring around the center to the circle of the day
+  // and night line, where it ends in a dot, with or without a line there. It
+  // ends clear of the gutter, so it never paints over an edge icon.
   hand() {
-    return html`<div
+    const size = this.dialSize();
+    const center = size / 2;
+    const [from, to] = [center - CENTER_PX, LINE_INSET_PX];
+    const line = (kind, width) => svg`<line
+      class=${kind}
+      x1=${fixed(center)}
+      y1=${fixed(from)}
+      x2=${fixed(center)}
+      y2=${fixed(to)}
+      stroke-width=${width}
+    ></line>`;
+    const dot = (kind, across) => svg`<circle
+      class=${kind}
+      cx=${fixed(center)}
+      cy=${fixed(to)}
+      r=${across / 2}
+    ></circle>`;
+    return html`<svg
       class="hand"
+      viewBox="0 0 ${fixed(size)} ${fixed(size)}"
       style="transform: rotate(${angleOf(this.now)}deg)"
-    ></div>`;
+    >
+      ${line("hand-edge", HAND_PX + 2 * HAND_EDGE_PX)}
+      ${dot("hand-edge", HAND_DOT_PX + 2 * HAND_DOT_EDGE_PX)}
+      ${line("hand-line", HAND_PX)} ${dot("hand-line", HAND_DOT_PX)}
+    </svg>`;
   }
 
   // The dial day's sun times as `sun.sun` gives them: `rise` and `set`,
   // plus `dawn` and `dusk` when both are valid and dawn < rise < set <
   // dusk (else null). Null altogether when the card sets `show_sun:
   // false`, or `sun.sun` is missing or lacks a valid `next_rising` or
-  // `next_setting`. Read on every render, so the rim and the sun markers
+  // `next_setting`. Read on every render, so the line and the sun markers
   // follow the dial day as the events do.
   sky() {
     if (this._config.show_sun === false) return null;
@@ -3643,26 +3609,58 @@ class SectographCard extends LitElement {
       : { rise, set, dawn: null, dusk: null };
   }
 
-  // The rim: the band just inside the gutter, in the day color from
-  // sunrise to sunset and the night color from dusk to dawn, blending
-  // between them across each twilight. Without a usable dawn and dusk it
-  // switches between the two at sunrise and sunset. A conic gradient
-  // (whose 0deg is the top of the dial, as 00:00 is) masked to a ring
-  // SKY_BAND_PX wide, GUTTER_PX in from the dial's edge;
-  // it renders first, so the ticks and everything else paint over it.
-  // None without the sun times (see sky): the dial stays plain dark.
-  rim(sky) {
+  // The day and night line: gold from sunrise to sunset and indigo from dusk to
+  // dawn, its round ends at those times, with a dot in the middle of each
+  // twilight. Without a usable dawn and dusk the two meet at sunrise and
+  // sunset, LINE_GAP_PX apart. None without the sun times (see sky).
+  skyLine(sky) {
     if (!sky) return null;
-    const at = (date) => `${fixed(angleOf(date))}deg`;
-    const stops = sky.dawn
-      ? `${RIM_NIGHT} ${at(sky.dawn)}, ${RIM_DAY} ${at(sky.rise)} ` +
-        `${at(sky.set)}, ${RIM_NIGHT} ${at(sky.dusk)}`
-      : `${RIM_NIGHT} ${at(sky.rise)}, ${RIM_DAY} ${at(sky.rise)} ` +
-        `${at(sky.set)}, ${RIM_NIGHT} ${at(sky.set)}`;
-    return html`<div
-      class="rim"
-      style="background: conic-gradient(${stops})"
-    ></div>`;
+    const size = this.dialSize();
+    const center = size / 2;
+    const radius = center - LINE_INSET_PX;
+    const pxOf = (degrees) => toRadians(degrees) * radius;
+    const gap = sky.dawn ? 0 : toDegrees(LINE_GAP_PX / 2 / radius);
+    // From one time clockwise to the next, across 00:00 too.
+    const between = (from, to) => {
+      const [a0, a1] = [angleOf(from), angleOf(to)];
+      return [a0 + gap, (a1 < a0 ? a1 + 360 : a1) - gap];
+    };
+    const dot = (color, at, across) => {
+      const [x, y] = polar(center, radius, at);
+      return svg`<circle
+        cx=${fixed(x)}
+        cy=${fixed(y)}
+        r=${fixed(across / 2)}
+        fill=${color}
+      ></circle>`;
+    };
+    const line = (color, [a0, a1]) => {
+      const length = pxOf(a1 - a0);
+      if (length <= 0) return "";
+      if (length <= LINE_PX) return dot(color, (a0 + a1) / 2, length);
+      const cap = toDegrees(LINE_PX / 2 / radius);
+      return svg`<path
+        d=${arcPath(center, radius, a0 + cap, a1 - cap)}
+        stroke=${color}
+        stroke-width=${LINE_PX}
+        stroke-linecap="round"
+        fill="none"
+      ></path>`;
+    };
+    const twilight = ([a0, a1]) =>
+      pxOf(a1 - a0) >= TWILIGHT_DOT_PX + 2 * TWILIGHT_CLEAR_PX
+        ? dot(TWILIGHT_COLOR, (a0 + a1) / 2, TWILIGHT_DOT_PX)
+        : "";
+    const { rise, set, dawn, dusk } = sky;
+    return html`<svg
+      class="sky-line"
+      viewBox="0 0 ${fixed(size)} ${fixed(size)}"
+    >
+      ${line(NIGHT_COLOR, between(dusk || set, dawn || rise))}
+      ${line(DAY_COLOR, between(rise, set))}
+      ${dawn ? twilight(between(dawn, rise)) : ""}
+      ${dawn ? twilight(between(set, dusk)) : ""}
+    </svg>`;
   }
 
   // The dial day's forecast hours from the latest message (see
@@ -3682,43 +3680,38 @@ class SectographCard extends LitElement {
     );
   }
 
-  // The weather band and the temperature and precipitation graphs in it (see
-  // weatherFills), inward of the day/night stripe, when the dial day has a
-  // forecast hour that has not ended; none otherwise, and the sky band is the
-  // rim alone. They render after the rim, which the band's dark color hides,
-  // and before the ticks, which paint over them. With `show_sun: false` they
-  // keep their places beside a dark day/night stripe.
+  // The weather graphs, inward of the day and night line: the temperature
+  // outward and the chance of precipitation inward from the circle
+  // GRAPH_INSET_PX in from the dial's edge, for the dial day's forecast hours
+  // that have not ended (see temperatureGraph and rainGraph). None without one.
+  // A graph stays as it was drawn until its hours or the dial's size change, so
+  // a tick builds nothing anew.
   weatherGraphs() {
     const hours = this.forecastHours();
     if (!hours.length) return null;
     const size = this.dialSize();
-    const center = size / 2;
-    const middle = center - GUTTER_PX - 2 * GRAPH_PX;
-    const fill = ({ a0, a1, from, to, color }) => {
-      const band = { inner: middle + from, outer: middle + to };
-      return svg`<path
-        d=${sectorPath(center, band, a0, a1)}
-        fill=${color}
-      ></path>`;
-    };
-    // One px further in than the rim, whose soft inner edge would else show.
-    const rest = {
-      a0: 0,
-      a1: 360,
-      from: -GRAPH_PX - 1,
-      to: GRAPH_PX,
-      color: hexColor(DIAL_DARK),
-    };
-    return html`<svg
-      class="weather-graphs"
-      viewBox="0 0 ${fixed(size)} ${fixed(size)}"
-    >
-      ${[rest, ...weatherFills(hours)].map(fill)}
-    </svg>`;
+    const key = JSON.stringify([
+      size,
+      hours.map((hour) => [hour.start, hour.temperature, hour.chance]),
+    ]);
+    if (!this._graphs || this._graphs.key !== key) {
+      const center = size / 2;
+      const base = center - GRAPH_INSET_PX;
+      const arcs = hourArcs(hours);
+      const drawing = html`<svg
+        class="weather-graphs"
+        viewBox="0 0 ${fixed(size)} ${fixed(size)}"
+      >
+        ${rainGraph(center, base, arcs)}
+        ${temperatureGraph(center, base, arcs)}
+      </svg>`;
+      this._graphs = { key, drawing };
+    }
+    return this._graphs.drawing;
   }
 
   // The sunrise and sunset markers: one each at the dial day's sunrise and
-  // sunset, in the gutter outside the rim, clear of the rim, the numerals
+  // sunset, in the gutter, clear of the day and night line, the numbers
   // and the rings. Sunrise shows mdi:weather-sunset-up and sunset
   // mdi:weather-sunset-down (see SUN_ICONS), so the two differ in shape and
   // not only in color. Hovering over a marker shows its name and time, and
@@ -3811,15 +3804,34 @@ class SectographCard extends LitElement {
     return trips;
   }
 
-  // One wedge per trip, beneath the events. Hovering over a wedge lists
-  // every trip whose wedge meets it (see windowsMeet), its own included,
-  // and pressing it shows that list below the dial.
-  transitWedges(trips, center, band) {
-    return trips.map((trip) => {
-      const lines = tripLines(trips.filter((t) => windowsMeet(trip, t)));
-      return svg`<path
+  // What a shape lies on in place of the trips beneath it: the dial's own
+  // surface along the path `d` and CUTOUT_PX around it. So a trip never shows
+  // through a past event or a past trip over it, and shapes that overlap stay
+  // apart by a dark edge.
+  cutout(d) {
+    return svg`<path class="cutout" d=${d}></path>`;
+  }
+
+  // One wedge per trip, beneath the events: `trips` as { trip, shape, band },
+  // the longer part of the dial under the shorter, each over a cutout where it
+  // lies on another. Hovering over a wedge lists every trip whose wedge meets
+  // it (see windowsMeet), its own included, and pressing it shows that list
+  // below the dial.
+  transitWedges(trips, center) {
+    const longest = [...trips].sort(
+      (a, b) => b.trip.a1 - b.trip.a0 - (a.trip.a1 - a.trip.a0)
+    );
+    return longest.map(({ trip, shape, band }, k) => {
+      const d = wedgePath(center, band, shape);
+      const lines = tripLines(
+        trips.map((item) => item.trip).filter((t) => windowsMeet(trip, t))
+      );
+      const covers = longest
+        .slice(0, k)
+        .some((under) => windowsMeet(trip, under.trip));
+      return svg`${covers ? this.cutout(d) : ""}<path
         class="event transit ${trip.past ? "past" : ""}"
-        d=${sectorPath(center, band, trip.a0, trip.a1)}
+        d=${d}
         @click=${() => this.select(lines)}
       ><title>${lines.join("\n")}</title></path>`;
     });
@@ -3877,30 +3889,31 @@ class SectographCard extends LitElement {
   }
 
   // The travel icons, which render after the rings, as the sun markers do:
-  // those in their wedges (see layoutWedgeIcons), dimmed with the wedge once
-  // the trip is past, and those in the gutter (see layoutTravelIcons), each
-  // turned by the anchor of its earliest trip, the first in its `trips`.
+  // those in their wedges (see layoutWedgeIcons), turned back level and dimmed
+  // with the wedge once the trip is past, and those in the gutter (see
+  // layoutTravelIcons), each turned by the anchor of its earliest trip, the
+  // first in its `trips` (see isTurned).
   travelIcons(inWedges, inGutter) {
     return [
       ...inWedges.map(({ trip, angle }) =>
         this.travelIcon(
           [trip],
           angle,
-          angle,
+          `transform: rotate(${-angle}deg)`,
           trip.past ? "in-wedge past" : "in-wedge"
         )
       ),
       ...inGutter.map(({ trips, angle }) =>
-        this.travelIcon(trips, angle, trips[0].anchor, "")
+        this.travelIcon(trips, angle, turnStyle(trips[0].anchor), "")
       ),
     ];
   }
 
-  // The travel icon of `trips` at `angle`, turned by `anchor` (see isTurned).
+  // The travel icon of `trips` at `angle`, its glyph turned in place by `turn`.
   // It shows its trip's mode icon, or for a merged icon the mode its trips
   // share (else the generic icon). Hovering over it lists its trips, and
   // pressing it shows them below the dial.
-  travelIcon(trips, angle, anchor, place) {
+  travelIcon(trips, angle, turn, place) {
     const name = sharedIcon(trips);
     const lines = tripLines(trips);
     const text = lines.join("\n");
@@ -3910,7 +3923,7 @@ class SectographCard extends LitElement {
     >
       <div
         class="travel-glyph"
-        style=${turnStyle(anchor)}
+        style=${turn}
         title=${text}
         @click=${() => this.select(lines)}
       >
@@ -3937,13 +3950,11 @@ class SectographCard extends LitElement {
   weatherMarks(placed) {
     const hours = this.forecastHours().filter(isMarkHour);
     if (!hours.length) return null;
-    const meter = this.textMeter("weather-temp", MARK_FONT_PX);
-    let marks;
-    try {
-      marks = hours.map((hour) => weatherMark(hour, meter.widthOf));
-    } finally {
-      meter.remove();
-    }
+    const texts = hours.map((hour) => markText(hour) || "");
+    const widths = this.textWidths(texts, "weather-temp", "");
+    const marks = hours.map((hour, k) =>
+      weatherMark(hour, widths[k] * MARK_FONT_PX)
+    );
     return weatherMarksShown(marks, placed, this.dialSize()).map(
       (mark) => html`<div
         class="weather-mark"
@@ -3970,84 +3981,56 @@ class SectographCard extends LitElement {
     );
   }
 
-  // Widths of text as the page lays it out in a `spanClass` span (whose
-  // font is `fontPx` high): a hidden span of that class in the card, inside
-  // a holder of class `holderClass` (for a label, the event's state: an
-  // event in progress has a bold label), measures each string once per
-  // render; remove() takes the spans out again. Where nothing is laid out
-  // (the card not in the page), widths are estimated. While fonts are
-  // still loading, the card renders again once they are in.
-  textMeter(spanClass, fontPx) {
-    const root =
-      this.isConnected && typeof document !== "undefined"
-        ? this.renderRoot
-        : null;
-    const spans = new Map();
-    const widths = new Map();
-    const spanFor = (holderClass) => {
-      if (!spans.has(holderClass)) {
-        const holder = document.createElement("span");
-        holder.className = holderClass;
-        const span = document.createElement("span");
-        span.className = spanClass;
-        span.setAttribute(
-          "style",
-          "position: absolute; left: 0; top: 0; visibility: hidden; " +
-            "width: auto; height: auto; overflow: visible;"
-        );
-        holder.append(span);
-        root.appendChild(holder);
-        spans.set(holderClass, span);
-      }
-      return spans.get(holderClass);
-    };
-    const fonts = root ? document.fonts : null;
-    if (fonts && fonts.status === "loading" && !this._fontsPending) {
-      this._fontsPending = fonts.ready.then(() => {
-        this._fontsPending = undefined;
-        this.requestUpdate();
-      });
+  // The width of each of `texts`, in ems, as the page lays it out on a line of its
+  // own in a `spanClass` span. The hidden spans sit in the card, inside a holder
+  // of class `holderClass` (for a name, the event's state, as an event in progress
+  // has a bold one). Their computed width is exact in every browser and leaves out
+  // any scaling around the card, unlike the boxes of ranges and elements. Where
+  // nothing is laid out (the card not in the page), widths are estimated.
+  textWidths(texts, spanClass, holderClass) {
+    const estimate = (text) => graphemes(text).length * TEXT_EM_ESTIMATE;
+    if (!this.isConnected || typeof document === "undefined") {
+      return texts.map(estimate);
     }
-    const estimate = (text) =>
-      graphemes(text).length * fontPx * TEXT_EM_ESTIMATE;
-    return {
-      widthOf: (text, holderClass = "") => {
-        const key = `${holderClass}\n${text}`;
-        if (!widths.has(key)) {
-          let width = 0;
-          if (root) {
-            const span = spanFor(holderClass);
-            span.textContent = text;
-            width = span.getBoundingClientRect().width;
-          }
-          widths.set(
-            key,
-            Number.isFinite(width) && width > 0 ? width : estimate(text)
-          );
-        }
-        return widths.get(key);
-      },
-      remove: () => {
-        for (const span of spans.values()) span.parentNode.remove();
-      },
-    };
+    const holder = document.createElement("span");
+    holder.className = holderClass;
+    const spans = texts.map((text) => {
+      const span = document.createElement("span");
+      span.className = spanClass;
+      span.setAttribute(
+        "style",
+        "position: absolute; left: 0; top: 0; visibility: hidden; " +
+          `width: auto; white-space: pre; font-size: ${METER_PX}px;`
+      );
+      span.textContent = text;
+      holder.appendChild(span);
+      return span;
+    });
+    this.renderRoot.appendChild(holder);
+    try {
+      return spans.map((span, k) => {
+        // "auto" in a card that is not displayed.
+        const width = parseFloat(getComputedStyle(span).width);
+        return Number.isNaN(width) ? estimate(texts[k]) : width / METER_PX;
+      });
+    } finally {
+      holder.remove();
+    }
   }
 
-  // A wedge, or a bar for a zero-duration event. `exclusions` are what its
-  // label keeps clear of besides its own arrowhead (see rings). `trackId`
-  // names the track of an arc label, unique in the card.
-  eventWedge(event, center, ring, shape, exclusions, widthOf, trackId) {
-    const fill = EVENT_PALETTE[event.paletteIndex];
+  // A wedge, or a bar for a zero-duration event, along the path `d`. `blocks`
+  // are what its name keeps clear of besides its own arrowhead (see rings).
+  // `trackId` names the tracks of a curved name, unique in the card.
+  eventWedge(event, center, ring, shape, d, blocks, trackId) {
+    const { color } = EVENT_PALETTE[event.paletteIndex];
     const pick = () => this.select([event.summary]);
     if (shape.kind === "pin") {
       return svg`<g
-        class="event ${this.eventState(event)}"
+        class="event bar ${this.eventState(event)}"
         data-ring=${event.ring}
-        style="--event-fill: ${fill}"
+        style="--event-fill: ${color}"
         @click=${pick}
-      ><title>${event.summary}</title><path
-        d=${pinPath(center, shape)}
-      ></path></g>`;
+      ><title>${event.summary}</title><path d=${d}></path></g>`;
     }
     const band = wedgeBand(ring, shape);
     const continues = event.end >= this.tomorrow;
@@ -4056,67 +4039,144 @@ class SectographCard extends LitElement {
       shape,
       (band.inner + band.outer) / 2 - arrowHalf(band)
     );
-    const avoid = continues
+    const around = continues
       ? [
-          ...exclusions,
-          polygonExclusion(
+          ...blocks,
+          shapeBlock(
             continuationCorners(band, ...arrow).map(([r, degrees]) =>
               polar(0, r, degrees)
-            )
+            ),
+            MARK_EDGE_PX / 2
           ),
         ]
-      : exclusions;
+      : blocks;
     const state = this.eventState(event);
-    const label = labelLayout(
-      center,
-      ring,
-      shape,
-      avoid,
-      event.summary,
-      (text) => widthOf(text, state),
-      trackId
-    );
+    const name = this.eventName(event.summary, band, shape, around, state);
     return svg`<g
       class="event ${state}"
       data-ring=${event.ring}
-      style="--event-fill: ${fill}"
+      style="--event-fill: ${color}"
       @click=${pick}
     ><title>${event.summary}</title><path
-      d=${wedgePath(center, band, shape)}
+      d=${d}
+      fill=${`url(#${eventFillId(event)})`}
     ></path>${
+      state === "active" && !isThin(shape, band)
+        ? this.outline(center, band, shape, OUTLINE_PX / 2)
+        : ""
+    }${
       continues
         ? svg`<path
             class="continues"
             d=${continuationPath(center, band, ...arrow)}
           ></path>`
         : ""
-    }${label ? this.eventLabel(label, event.summary) : ""}</g>`;
+    }${name ? this.nameLines(name, event.summary, center, trackId) : ""}</g>`;
   }
 
-  // A wedge's label (see labelLayout), one element per line in reading
-  // order. An arc line is SVG text on its track, which sits in <defs> so
-  // that it paints nothing; a radial line is a line of HTML in a turned
-  // box.
-  eventLabel(label, summary) {
-    if (label.orientation === "arc") {
-      return label.lines.map(
-        ({ id, path, text }) => svg`<defs><path id=${id} d=${path}></path></defs
-          ><text
-            class="label-arc"
-            text-anchor="middle"
-            dominant-baseline="central"
-          ><textPath href=${`#${id}`} startOffset="50%">${text}</textPath></text>`
+  // The white outline of an event in progress, its middle `inset` px inside
+  // the wedge's edge: inside its color, or outside it on a thin wedge (see
+  // isThin), where it lies on the wedges beside it.
+  outline(center, band, shape, inset) {
+    return svg`<path
+      class="outline"
+      d=${wedgePath(center, band, shape, inset)}
+      fill="none"
+    ></path>`;
+  }
+
+  // The gradients that shapes in the rings are filled with: the dial's own
+  // surface (see cutout) and, for each ring, each color that its wedges take.
+  ringFills(wedges, bands, center) {
+    const used = new Map(wedges.map((event) => [eventFillId(event), event]));
+    const across = (id, r, from, stops) => svg`<radialGradient
+      id=${id}
+      gradientUnits="userSpaceOnUse"
+      cx=${fixed(center)}
+      cy=${fixed(center)}
+      r=${fixed(r)}
+    ><stop offset=${from.toFixed(4)} stop-color=${stops[0]}></stop
+      ><stop offset="1" stop-color=${stops[1]}></stop></radialGradient>`;
+    return svg`<defs>${across("dial-surface", center, 0, [
+      DIAL_CENTER,
+      DIAL_EDGE,
+    ])}${[...used].map(([id, { ring, paletteIndex }]) => {
+      const { color, inner } = EVENT_PALETTE[paletteIndex];
+      const band = bands[ring];
+      return across(id, band.outer, band.inner / band.outer, [inner, color]);
+    })}</defs>`;
+  }
+
+  // How a wedge shows its event's name (see nameLayout). The layout of the
+  // render before is taken over as long as the name, whether the event is in
+  // progress, the wedge, its ring, what the name keeps clear of and the font stay
+  // the same. Only the names of this render are kept for the next (see rings).
+  eventName(summary, band, shape, blocks, state) {
+    const text = titleText(summary);
+    if (text === "") return null;
+    const active = state === "active";
+    const cuts = (bars) => bars.map(({ pin, at }) => [at, pin.half]);
+    const key = JSON.stringify([
+      this._nameFont,
+      text,
+      active,
+      band,
+      [shape.a0, shape.a1, shape.gaps, cuts(shape.before), cuts(shape.after)],
+      blocks.map(({ corners }) => corners),
+    ]);
+    if (!this._names.has(key)) {
+      const kept = this._namesBefore.get(key);
+      this._names.set(
+        key,
+        kept === undefined
+          ? this.measuredName(text, band, shape, blocks, active)
+          : kept
       );
     }
-    return label.lines.map(
-      (line) => svg`<foreignObject
-        x=${fixed(line.x)}
-        y=${fixed(line.y)}
-        width=${fixed(line.width)}
-        height=${fixed(line.height)}
-        transform=${line.transform}
-      ><div class="label" title=${summary}>${line.text}</div></foreignObject>`
+    return this._names.get(key);
+  }
+
+  measuredName(text, band, shape, blocks, active) {
+    const title = titleWords(text, (texts) =>
+      this.textWidths(texts, "label", active ? "active" : "")
     );
+    return nameLayout(title, band, shape, blocks, active);
+  }
+
+  // The lines of a name (see nameLayout), one element each in reading order. A
+  // curved line is SVG text on its track, which sits in <defs> so that it paints
+  // nothing, and is a little longer than the text, so that no letter falls off
+  // its end. A straight one is a line of HTML in a turned box.
+  nameLines({ size, turn, lines }, summary, center, trackId) {
+    return lines.map((line, k) => {
+      const { text, width } = line;
+      if (line.radius !== undefined) {
+        const { radius, at, way } = line;
+        const half = Math.min(90, toDegrees((width / 2 + 1) / radius));
+        const id = `${trackId}-${k}`;
+        const d = arcPath(center, radius, at - way * half, at + way * half);
+        return svg`<defs><path id=${id} d=${d}></path></defs
+          ><text
+            class="label-arc"
+            style=${`font-size: ${size.px}px`}
+            text-anchor="middle"
+            dominant-baseline="central"
+          ><textPath href=${`#${id}`} startOffset="50%"
+            >${text}</textPath></text>`;
+      }
+      const middle = `translate(${fixed(center)} ${fixed(center)})`;
+      return svg`<foreignObject
+        x=${fixed(line.x - width / 2)}
+        y=${fixed(line.y - size.line / 2)}
+        width=${fixed(width)}
+        height=${fixed(size.line)}
+        transform=${`${middle} rotate(${turn.toFixed(4)})`}
+      ><div
+        class="label"
+        style=${`font-size: ${size.px}px; line-height: ${size.line}px`}
+        title=${summary}
+      >${text}</div></foreignObject>`;
+    });
   }
 
   overflowMark(stretch, at, center, band) {
@@ -4155,6 +4215,34 @@ class SectographCard extends LitElement {
       }),
       bands
     );
+    const tripShapes = trips.map((trip) => ({
+      trip,
+      shape: {
+        a0: trip.a0,
+        a1: trip.a1,
+        inner: band.inner,
+        before: [],
+        after: [],
+      },
+      band,
+      ring: null,
+    }));
+    const eventShapes = [...shapes.values()]
+      .filter((shape) => shape.kind === "wedge")
+      .map((shape) => ({
+        shape,
+        band: wedgeBand(bands[shape.event.ring], shape),
+        ring: shape.event.ring,
+      }));
+    gapWedges([...tripShapes, ...eventShapes]);
+    const paths = new Map(
+      [...shapes].map(([event, shape]) => [
+        event,
+        shape.kind === "pin"
+          ? pinPath(center, shape)
+          : wedgePath(center, wedgeBand(bands[event.ring], shape), shape),
+      ])
+    );
     const markAngles = spreadMarks(
       stretches.map((stretch) => {
         const [a0, a1] = this.span(stretch.start, stretch.end);
@@ -4162,55 +4250,71 @@ class SectographCard extends LitElement {
       }),
       innermost
     );
-    // What labels keep clear of, ring by ring: the travel icons in the
-    // wedges (in each ring that reaches out to them), the "+N" marks
-    // (innermost ring) and the bars.
-    const iconInner = band.outer - WEDGE_ICON_INSET_PX - WEDGE_ICON_PX;
-    const icons = wedgeIcons.map(({ box }) => polygonExclusion(box));
-    const avoid = bands.map(({ outer }, ring) => [
-      ...(outer > iconInner ? icons : []),
-      ...(ring === RING_CAP - 1
-        ? markAngles.map((at) => markExclusion(at, innermost))
-        : []),
-    ]);
-    for (const shape of shapes.values()) {
-      if (shape.kind !== "pin") continue;
-      avoid[shape.event.ring].push(polygonExclusion(pinCorners(0, shape)));
-    }
-    const meter = this.textMeter("label", LABEL_FONT_PX);
+    // What names keep clear of besides arrowheads: the "+N" marks in the
+    // innermost ring, and in each ring that reaches in to them the travel icons
+    // whose trips meet the event. A bar lies beside the wedges of its ring.
+    const marks = markAngles.map((at) => markBlock(at, innermost));
+    const iconReach = WEDGE_ICON_IN_PX + WEDGE_ICON_PX / Math.SQRT2;
+    const icons = wedgeIcons.map(({ trip, box }) => ({
+      trip,
+      block: shapeBlock(box, 0),
+    }));
+    const blocksFor = (event) => {
+      const ring = event.ring;
+      const reached = bands[ring].outer > band.outer - iconReach;
+      return [
+        ...(ring === RING_CAP - 1 ? marks : []),
+        ...icons
+          .filter(({ trip }) => reached && windowsMeet(trip, shapes.get(event)))
+          .map((icon) => icon.block),
+      ];
+    };
+    // The names of the render before, to take over (see eventName).
+    this._namesBefore = this._names || new Map();
+    this._names = new Map();
+    this._nameFont = this.nameFont();
     const draw = (event) =>
       this.eventWedge(
         event,
         center,
         bands[event.ring],
         shapes.get(event),
-        // An icon lies inside its trip's wedge, so only one whose trip meets
-        // the event's wedge can be in the way of its label.
-        avoid[event.ring].filter((shape) => {
-          const icon = wedgeIcons[icons.indexOf(shape)];
-          return !icon || windowsMeet(icon.trip, shapes.get(event));
-        }),
-        meter.widthOf,
+        paths.get(event),
+        blocksFor(event),
         `label-track-${wedges.indexOf(event)}`
       );
-    // Transit lies beneath the events. Zero-duration marks go after the
+    // An event over a trip lies on a cutout, except in progress: it hides the
+    // trip then, and its outline is its edge.
+    const onTrip = wedges.filter((event) => {
+      if (this.eventState(event) === "active") return false;
+      const shape = shapes.get(event);
+      const { a0, a1 } = shape.kind === "pin" ? pinSpan(shape) : shape;
+      return trips.some((trip) => windowsMeet(trip, { a0, a1 }));
+    });
+    // The outlines of thin wedges lie on the wedges beside them.
+    const outlined = eventShapes.filter(
+      ({ shape, band: own }) =>
+        this.eventState(shape.event) === "active" && isThin(shape, own)
+    );
+    // Trips lie beneath the events. Zero-duration marks go after the
     // wedges and "+N" marks last, so each stays on top of (and reachable
     // over) whatever it touches.
-    try {
-      return html`<svg
-        class="rings"
-        viewBox="0 0 ${fixed(size)} ${fixed(size)}"
-      >
-        ${this.transitWedges(trips, center, band)}
-        ${wedges.filter((event) => !isZeroDuration(event)).map(draw)}
-        ${wedges.filter(isZeroDuration).map(draw)}
-        ${stretches.map((stretch, k) =>
-          this.overflowMark(stretch, markAngles[k], center, innermost)
-        )}
-      </svg>`;
-    } finally {
-      meter.remove();
-    }
+    return html`<svg
+      class="rings"
+      viewBox="0 0 ${fixed(size)} ${fixed(size)}"
+    >
+      ${this.ringFills(wedges, bands, center)}
+      ${this.transitWedges(tripShapes, center)}
+      ${onTrip.map((event) => this.cutout(paths.get(event)))}
+      ${wedges.filter((event) => !isZeroDuration(event)).map(draw)}
+      ${outlined.map(({ shape, band: own }) =>
+        this.outline(center, own, shape, -OUTLINE_PX / 2)
+      )}
+      ${wedges.filter(isZeroDuration).map(draw)}
+      ${stretches.map((stretch, k) =>
+        this.overflowMark(stretch, markAngles[k], center, innermost)
+      )}
+    </svg>`;
   }
 
   allDayBadges() {
@@ -4243,97 +4347,142 @@ class SectographCard extends LitElement {
   static get styles() {
     return css`
       :host {
-        --dark: #252526;
-        --lightblue: #58afe4;
-        --red: red;
-        --transit: #d68f3a;
+        --near-black: #0e0f12;
+        --edge: #c3c7cf;
+        --quiet: #a3a8b3;
+        --coral: #ff5b50;
+        --transit: #a8702f;
         --sun: #ffe066;
         --travel: #ffe4c4;
         --alarm: #a8dcff;
         --weather: #eeeeee;
       }
       .rings,
-      .weather-graphs {
+      .sky-line,
+      .weather-graphs,
+      .hand {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
       }
-      .weather-graphs {
+      .sky-line,
+      .weather-graphs,
+      .hand {
         pointer-events: none;
       }
       .event {
         fill: var(--event-fill);
         cursor: pointer;
       }
+      .event.past {
+        opacity: 0.42;
+      }
       .event.transit {
         fill: var(--transit);
-        opacity: 0.7;
       }
       .event.transit.past {
         opacity: 0.35;
       }
-      .event.upcoming {
-        opacity: 0.8;
+      .cutout {
+        fill: url(#dial-surface);
+        stroke: url(#dial-surface);
+        stroke-width: ${2 * CUTOUT_PX};
+        stroke-linejoin: round;
+        pointer-events: none;
       }
-      .event.active {
-        opacity: 0.95;
-        filter: drop-shadow(0 0 4px white);
+      .outline {
+        stroke: white;
+        stroke-width: ${OUTLINE_PX};
+        stroke-linejoin: round;
+        pointer-events: none;
       }
-      .event.past:not(.transit) {
-        opacity: 0.5;
+      .bar path {
+        stroke: white;
+        stroke-width: ${MARK_EDGE_PX};
+        stroke-linejoin: round;
+        paint-order: stroke;
       }
       .continues {
         fill: var(--event-fill);
         stroke: white;
-        stroke-width: 1.5;
+        stroke-width: ${MARK_EDGE_PX};
         stroke-linejoin: round;
       }
+      .rings foreignObject {
+        overflow: visible;
+      }
+      .label,
+      .label-arc {
+        font-weight: 500;
+        text-rendering: geometricPrecision;
+      }
+      .active .label,
+      .active .label-arc {
+        font-weight: bold;
+      }
       .label {
-        width: 100%;
-        height: 100%;
-        box-sizing: border-box;
         color: white;
-        font-size: ${LABEL_FONT_PX}px;
-        line-height: ${LABEL_LINE_PX}px;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        text-align: center;
       }
       .label-arc {
         fill: white;
-        font-size: ${LABEL_FONT_PX}px;
       }
       .overflow-mark {
         cursor: pointer;
       }
       .overflow-mark circle {
-        fill: var(--dark);
+        fill: var(--near-black);
         stroke: white;
         stroke-width: 1;
       }
+      /* On a small dial the text is larger than its disc, so it brings the
+         disc's color along. */
       .overflow-mark text {
         fill: white;
+        stroke: var(--near-black);
+        stroke-width: 3;
+        stroke-linejoin: round;
+        paint-order: stroke;
         font-size: 10px;
         font-weight: bold;
       }
       .wrapper {
-        display: block;
         position: absolute;
-        aspect-ratio: 1/1;
-        width: 80px;
-        height: 80px;
+        width: ${2 * CENTER_PX}px;
+        height: ${2 * CENTER_PX}px;
         z-index: 3;
-        border-radius: 50%;
-        background-color: var(--lightblue);
-        border: 5px solid var(--dark);
         pointer-events: none;
+      }
+      .wrapper svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .day-ring {
+        fill: var(--near-black);
+        stroke: #343741;
+        stroke-width: ${DAY_RING_PX};
+      }
+      .day-gone {
+        fill: none;
+        stroke: var(--coral);
+        stroke-width: ${DAY_RING_PX};
+      }
+      .day-dot {
+        fill: var(--coral);
       }
       .outer-clock {
         max-width: 380px;
         aspect-ratio: 1/1;
         margin: 0 auto;
-        background: var(--dark);
+        background: radial-gradient(
+          closest-side,
+          ${unsafeCSS(DIAL_CENTER)},
+          ${unsafeCSS(DIAL_EDGE)}
+        );
         position: relative;
         display: grid;
         place-items: center;
@@ -4342,9 +4491,9 @@ class SectographCard extends LitElement {
       }
       .full-day-event {
         padding: 2px 10px;
-        border-radius: 6px;
-        background-color: var(--lightblue);
-        border: 1px solid white;
+        border-radius: 12px;
+        background-color: var(--near-black);
+        border: 1px solid var(--edge);
         position: absolute;
         top: 30%;
         display: flex;
@@ -4353,47 +4502,20 @@ class SectographCard extends LitElement {
         z-index: 1;
         pointer-events: none;
       }
-      .marking {
-        height: calc(100% - ${2 * GUTTER_PX}px);
-        color: white;
-        width: 4px;
-        position: absolute;
-        display: flex;
-        justify-content: center;
-        left: calc(50% - 2px);
-        pointer-events: none;
-        background-image: linear-gradient(
-          to top,
-          transparent 0% 96%,
-          #eee 96% 100%
-        );
-      }
-      .marking.small {
-        width: 2px;
-        background-image: linear-gradient(
-          to top,
-          transparent 0% 98%,
-          #ccc 98% 100%
-        );
-      }
       .hand {
-        background-image: linear-gradient(
-          to top,
-          transparent 0 50%,
-          var(--red) 50% 100%
-        );
-        position: absolute;
-        width: 2px;
         z-index: 2;
-        height: calc(100% - ${2 * GUTTER_PX}px);
-        pointer-events: none;
       }
-      .rim {
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        pointer-events: none;
-        ${ringMask(GUTTER_PX, GUTTER_PX + SKY_BAND_PX)}
+      .hand-edge {
+        fill: ${unsafeCSS(DIAL_EDGE)};
+        stroke: ${unsafeCSS(DIAL_EDGE)};
+      }
+      .hand-line {
+        fill: var(--coral);
+        stroke: var(--coral);
+      }
+      circle.hand-edge,
+      circle.hand-line {
+        stroke: none;
       }
       .sun-marker {
         height: 100%;
@@ -4462,7 +4584,7 @@ class SectographCard extends LitElement {
         fill: var(--travel);
       }
       .travel-icon.in-wedge .travel-glyph {
-        margin-top: ${NUMERAL_CLEARANCE_PX + WEDGE_ICON_INSET_PX}px;
+        margin-top: ${NUMBER_CLEARANCE_PX + WEDGE_ICON_IN_PX - WEDGE_ICON_PX / 2}px;
         width: ${WEDGE_ICON_PX}px;
         height: ${WEDGE_ICON_PX}px;
       }
@@ -4498,31 +4620,46 @@ class SectographCard extends LitElement {
       .weather-temp {
         font-size: ${MARK_FONT_PX}px;
         line-height: ${WEATHER_ICON_PX}px;
+        text-rendering: geometricPrecision;
         white-space: nowrap;
       }
       .clock {
+        position: absolute;
+        inset: 0;
         display: grid;
-        height: 100%;
-        place-items: center;
-      }
-      .clock-content {
+        align-content: center;
         text-align: center;
       }
-      .hour {
-        font-size: 16px;
-      }
       .time {
-        font-size: 16px;
-        font-weight: 900;
-        margin: 0px;
+        margin: 0;
+        color: white;
+        font-size: 26px;
+        font-weight: 500;
+        line-height: 26px;
+        letter-spacing: -0.5px;
       }
       .day {
-        font-size: 13px;
-        font-weight: 900;
-        margin: 0px;
+        color: var(--quiet);
+        font-size: 12px;
+        line-height: 14px;
       }
-      .active {
-        font-weight: bold;
+      .hour {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        color: #8d929d;
+        font-size: 10px;
+        line-height: 1;
+        pointer-events: none;
+      }
+      .hour.third {
+        color: var(--edge);
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .hour.sixth {
+        color: white;
+        font-size: 16px;
+        font-weight: 500;
       }
       .selection {
         margin-top: 8px;
@@ -4569,7 +4706,7 @@ class SectographCard extends LitElement {
       <ha-card>
         <div class="card-content">
           <div class="outer-clock">
-            ${this.rim(sky)} ${this.weatherGraphs()} ${this.markings()}
+            ${this.skyLine(sky)} ${this.weatherGraphs()} ${HOUR_NUMBERS}
             ${this.clock()} ${this.hand()}
             ${this.rings(trips, wedgeIcons)} ${this.sunMarkers(sky)}
             ${this.alarmMarker(alarm)} ${this.travelIcons(wedgeIcons, travel)}

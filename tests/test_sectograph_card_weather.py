@@ -1,252 +1,93 @@
-"""The weather stripes of the sectograph card (``custom:sectograph-card``).
+"""The weather graphs of the sectograph card (``custom:sectograph-card``).
 
 With a ``weather_entity`` whose hourly forecast holds hours of the dial day
 that have not ended, the sky band's inner 12 px, the weather band, hold two
-width graphs: from the band's middle, each forecast hour fills its arc outward
-by its temperature and inward by its chance of rain, coloured by temperature
-hue and by precipitation contrast against the gutter; every arc with no such
-hour, and every missing value, shows the gutter's dark colour;
-without a usable forecast the sky band is the day/night stripe alone. The card
-holds one ``weather/subscribe_forecast`` subscription through
-``hass.connection`` while it is on the page and follows it within a minute.
+width graphs: from the band's middle, the temperature's reaches outward and the
+chance of rain's inward, each a smooth line through its values at the hours'
+middles. A missing value and an hour without a forecast leave a hole; without a
+usable forecast there are no graphs. The card holds one
+``weather/subscribe_forecast`` subscription through ``hass.connection`` while
+it is on the page and follows it within a minute.
 
-What is checked where:
+``sectograph_card_ink`` reads the graphs here, from the card's own module
+(``tests/sectograph_card_runtime.py``, whose fake ``hass.connection`` answers
+the subscription); the browser fixture render
+(``tests/sectograph_fixture_render.mjs``, ``look.ink``) checks that reading.
 
-* here, offline, through the card's own module
-  (``tests/sectograph_card_runtime.py``, whose fake ``hass.connection``
-  answers the subscription): which colours the sky band paints over each
-  hour's arc, their hue and contrast, how wide each hour's two fills are, the
-  dark arcs, the card that shows no weather, and the subscription's life
-  (``Frame.held()``);
-* by the browser fixture render (``tests/sectograph_fixture_render.mjs``,
-  the ``weather`` verdicts) on ``sectograph_card_fixtures.WEATHER_FIXTURES``:
-  the day/night stripe, at least 5 px wide, inside the gutter, and the fills
-  inward of it as painted: their widths, their colours and the ticks' 3:1
-  contrast over each.
-
-How the sky band's colours are read here (no class name is required of a
-stripe): every painter inside the dial (``.outer-clock``) other than the named
-ones (event wedges, "+N" marks, continuation markers, sun markers, travel
-icons, the alarm icon, tick marks, the hour hand, the center display, all-day
-badges, and any 24-unit icon ``<svg>``), read the way the rim tests read a
-``.rim``: a ``conic-gradient()`` background layer (or of
-``::before``/``::after``), turned by CSS ``rotate()``, or an SVG ``<path>``'s
-fill over the arc it covers about its ``<svg>``'s ``viewBox`` center. At a dial
-angle the *sky colours* are every colour those painters paint there; the
-*weather colours* are the sky colours less the gutter's dark colour and less
-the sky colours of the same card without ``weather_entity`` (its day/night
-stripe). With one value held constant across the day, that value's stripe shows
-one colour over every hour, so the other stripe's colour per hour is what
-remains.
-
-Angles are degrees clockwise from 00:00 at the top; 5 minutes is 1.25
-degrees, so an hour's arc is read inside its edges by that much.
+Angles are degrees clockwise from 00:00 at the top, 15 to an hour.
 """
 
 from __future__ import annotations
 
-import colorsys
 import json
 import math
-import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 import pytest
 
 from tests import sectograph_card_fixtures as fx
-from tests import sectograph_card_geometry as geo
 from tests import sectograph_card_runtime as rt
-from tests import test_sectograph_card_alarm as alarm_tests
-from tests import test_sectograph_card_rim as rim
 from tests import test_sectograph_card_sun as sun
+from tests.sectograph_card_ink import Ink, same
 
-STEP_DEG = 0.25
-EDGE_DEG = 1.25
 HOUR_DEG = 15.0
-
-COLD_HUE = 240.0
-HOT_HUE = 0.0
-COLD_C = -10.0
-HOT_C = 30.0
-HUE_TOLERANCE = 1.0
-HUE_SLACK = 0.5
-FULL_CHANCE_CONTRAST = 2.0
-CONTRAST_SLACK = 0.01
-MIN_SATURATION = 0.05
-# The card's other named painters, none of which is a stripe.
-KNOWN_CLASSES = frozenset(
-    [
-        "event",
-        rt.OVERFLOW_MARK_CLASS,
-        rt.MARKER_CLASS,
-        rt.SUN_MARKER_CLASS,
-        "travel-icon",
-        "marking",
-        "hand",
-        "wrapper",
-        "full-day-event",
-        # The weather marks, in the gutter.
-        "weather-mark",
-    ]
-)
-_ICON_VIEWBOX = re.compile(r"^\s*0[\s,]+0[\s,]+24[\s,]+24\s*$")
+# The weather band is the sky band's inner 12 px, so the two graphs meet 32 px
+# in from the dial's edge. Its outermost px stays dark.
+MIDDLE_PX = 32
+FILL_PX = 6
+DARK_LINE_PX = 26.5
+STEP_PX = 0.1
+WIDTH_TOLERANCE_PX = 0.5
+# Read this many px past a full rain fill, so one that runs over shows.
+OVERRUN_PX = 2
 CONSTANT_CHANCE = 60
 CONSTANT_TEMPERATURE = 10
-DAY_ISO = "2031-02-12"
 
 
 # ---------------------------------------------------------------------------
-# Reading the sky band
+# Reading the graphs
 # ---------------------------------------------------------------------------
 
 
-def _icon_svg(node: rt.Element) -> bool:
-    raw = node.attrs.get("viewbox") or node.attrs.get("viewBox") or ""
-    return node.tag == "svg" and bool(_ICON_VIEWBOX.match(raw))
+class Fill(NamedTuple):
+    """How many px a graph reaches from the band's middle (NaN with a hole in
+    it), and its color there."""
+
+    px: float
+    color: rt.Color | None
 
 
-def _named_painter(el: rt.Element) -> bool:
-    """*el* belongs to one of the named painters (or is an icon)."""
-    for node in el.chain():
-        if node.is_host:
-            continue
-        if KNOWN_CLASSES & node.classes:
-            return True
-        if alarm_tests._carries_alarm(node) or _icon_svg(node):
-            return True
-    return False
+Fills = tuple[Fill, Fill]
 
 
-def sky_elements(frame: rt.Frame) -> list[rt.Element]:
-    """What may paint the sky band: every visible element in the dial but
-    the named painters, bottom first."""
-    (dial,) = frame.dials
-    return [
-        el
-        for el in dial.iter()
-        if not el.is_host and not _named_painter(el) and frame.visible(el)
-    ]
+def fills_at(ink: Ink, angle: float) -> Fills:
+    """The temperature's graph (outward) and the rain's (inward) at
+    *angle*."""
+
+    def fill(reach: int) -> Fill:
+        steps = round(abs(reach) / STEP_PX)
+        middle = ink.half - MIDDLE_PX
+        radii = [middle + (k + 0.5) * reach / steps for k in range(steps)]
+        lit = [not ink.bare(angle, r) for r in radii]
+        if not any(lit):
+            return Fill(0, None)
+        px = sum(lit) * STEP_PX if all(lit[: sum(lit)]) else math.nan
+        return Fill(px, ink.at(angle, radii[lit.index(True)]))
+
+    return fill(FILL_PX), fill(-FILL_PX - OVERRUN_PX)
 
 
-def sky_painters(frame: rt.Frame) -> list[rim.Painter]:
-    """The colours *sky_elements* paint, by dial angle, bottom first."""
-    out: list[rim.Painter] = []
-    for el in sky_elements(frame):
-        if geo.owning_svg(el) is None:
-            out += rim._css_painters(frame, el)
-        elif el.tag == "path":
-            try:
-                out += rim._svg_painters(frame, el)
-            except rt.HarnessError as e:
-                if "paints no path" not in str(e):
-                    raise
-    return out
+def graphs(frame: rt.Frame) -> list[Fills]:
+    """Both graphs at each hour's middle."""
+    ink = Ink(frame)
+    return [fills_at(ink, (hour + 0.5) * HOUR_DEG) for hour in range(24)]
 
 
-def distinct(colors: Sequence[rt.Color]) -> list[rt.Color]:
-    out: list[rt.Color] = []
-    for c in colors:
-        if not any(rim.same(c, k) for k in out):
-            out.append(c)
-    return out
-
-
-def sky_colors(frame: rt.Frame) -> list[list[rt.Color]]:
-    """The sky colours every ``STEP_DEG`` round the dial, at the middle of
-    each step."""
-    painters = sky_painters(frame)
-    out = []
-    for k in range(round(360 / STEP_DEG)):
-        angle = (k + 0.5) * STEP_DEG
-        colors = [c for p in painters if (c := p(angle)) is not None]
-        out.append(distinct(colors))
-    return out
-
-
-def gutter_dark(frame: rt.Frame) -> rt.Color:
-    """The gutter's dark colour: the dial's own background."""
-    (dial,) = frame.dials
-    _, color = rt.background_of(frame.cascade.computed(dial))
-    parsed = rt.parse_color(color) if color else None
-    if parsed is not None and parsed.a > 0:
-        return parsed
-    return frame.backdrop(dial)
-
-
-def weather_colors(frame: rt.Frame, control: rt.Frame) -> list[list[rt.Color]]:
-    """The weather colours every ``STEP_DEG``: *frame*'s sky colours less
-    the gutter's dark colour and less *control*'s sky colours there."""
-    dark = gutter_dark(frame)
-    out = []
-    for colors, plain in zip(
-        sky_colors(frame), sky_colors(control), strict=True
-    ):
-        out.append(
-            [
-                c
-                for c in colors
-                if not rim.same(c, dark)
-                and not any(rim.same(c, k) for k in plain)
-            ]
-        )
-    return out
-
-
-def hour_samples(
-    profile: Sequence[list[rt.Color]], hour: int
-) -> list[tuple[float, list[rt.Color]]]:
-    """The samples of *profile* inside the arc of wall-clock *hour* by
-    ``EDGE_DEG``."""
-    lo, hi = hour * HOUR_DEG + EDGE_DEG, (hour + 1) * HOUR_DEG - EDGE_DEG
-    return [
-        ((k + 0.5) * STEP_DEG, colors)
-        for k, colors in enumerate(profile)
-        if lo <= (k + 0.5) * STEP_DEG <= hi
-    ]
-
-
-def same_set(a: Sequence[rt.Color], b: Sequence[rt.Color]) -> bool:
-    return len(a) == len(b) and all(any(rim.same(x, y) for y in b) for x in a)
-
-
-def _describe(colors: Sequence[rt.Color]) -> str:
-    return "{" + ", ".join(c.hex() for c in colors) + "}"
-
-
-def steady(
-    profile: Sequence[list[rt.Color]], hour: int
-) -> tuple[list[rt.Color], list[str]]:
-    """The one set of weather colours over *hour*'s arc, or why there is
-    none."""
-    samples = hour_samples(profile, hour)
-    first = samples[0][1]
-    off = [(a, c) for a, c in samples if not same_set(c, first)]
-    if off:
-        a, c = off[0]
-        return first, [
-            f"hour {hour:02d}: weather colours {_describe(first)} at "
-            f"{samples[0][0]:.2f} deg but {_describe(c)} at {a:.2f} deg"
-        ]
-    return first, []
-
-
-def hour_sets(frame: rt.Frame, control: rt.Frame) -> list[list[rt.Color]]:
-    """Each wall-clock hour's steady weather colours (asserting each is
-    steady over its arc)."""
-    profile = weather_colors(frame, control)
-    out, failures = [], []
-    for hour in range(24):
-        colors, why = steady(profile, hour)
-        out.append(colors)
-        failures += why
-    assert failures == [], failures[:6]
-    return out
-
-
-def shows_weather(frame: rt.Frame, control: rt.Frame) -> bool:
-    return any(colors for colors in weather_colors(frame, control))
+def shows_weather(frame: rt.Frame) -> bool:
+    return any(fill.px for fills in graphs(frame) for fill in fills)
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +160,7 @@ def weather_scenario(
 
 def without_weather(scenario: rt.Scenario) -> rt.Scenario:
     """The same card at its first instant with no ``weather_entity``: its
-    sky band is the day/night stripe alone."""
+    sky band is the day and night line alone."""
     config = json.loads(scenario.config_json)
     config.pop("weather_entity", None)
     return rt.Scenario(
@@ -352,11 +193,8 @@ def hourly_from(
     return fx.hourly(first, temperatures, chances)
 
 
-def assert_shows_weather(frame: rt.Frame, control: rt.Frame, what: str) -> None:
-    assert shows_weather(frame, control), (
-        f"{what}: the sky band shows no weather colour at {frame.now} (no "
-        "painter but the day/night stripe's colours it)"
-    )
+def assert_shows_weather(frame: rt.Frame, what: str) -> None:
+    assert shows_weather(frame), f"{what}: no graph at {frame.now}"
 
 
 def _later(text: str, seconds: int) -> str:
@@ -365,67 +203,7 @@ def _later(text: str, seconds: int) -> str:
     ).isoformat()
 
 
-# ---------------------------------------------------------------------------
-# The two stripes
-# ---------------------------------------------------------------------------
-
 DAY_SCENARIO = weather_scenario(fx.day_forecast())
-
-
-def test_each_forecast_hour_colours_its_arc_of_both_weather_stripes() -> None:
-    """With a forecast hour for every hour of the day, none ended, each hour's
-    arc (read 5 minutes inside its edges) shows one temperature colour and,
-    unless its chance is 0 %, one precipitation colour, the same all along it;
-    neighbouring hours, which differ in both values, differ in both colours, so
-    each arc's edges lie within 5 minutes of the hour's."""
-    frame = render_ok(DAY_SCENARIO)
-    control = control_of(DAY_SCENARIO)
-    assert_shows_weather(frame, control, "a full day of forecast hours")
-    sets = hour_sets(frame, control)
-    failures = []
-    for hour, colors in enumerate(sets):
-        p = fx.chance(fx.DAY_CHANCES[hour])
-        want = 1 + (p is not None and p > 0)
-        if len(colors) != want:
-            failures.append(
-                f"hour {hour:02d} ({fx.DAY_TEMPERATURES[hour]} °C, {p} %): "
-                f"{len(colors)} weather colours {_describe(colors)}, want {want}"
-            )
-    for hour in range(23):
-        shared = [
-            c for c in sets[hour] if any(rim.same(c, k) for k in sets[hour + 1])
-        ]
-        if shared:
-            failures.append(
-                f"hours {hour:02d} and {hour + 1:02d} share {_describe(shared)}"
-            )
-    assert failures == [], failures[:6]
-
-
-def test_the_day_night_stripe_keeps_its_colours_beside_the_weather() -> None:
-    """With the weather stripes shown, every colour the same card paints in its
-    sky band without a weather entity (day, night, twilight) is still painted
-    at that angle."""
-    frame = render_ok(DAY_SCENARIO)
-    control = control_of(DAY_SCENARIO)
-    assert_shows_weather(frame, control, "a full day of forecast hours")
-    missing = []
-    for k, (colors, plain) in enumerate(
-        zip(sky_colors(frame), sky_colors(control), strict=True)
-    ):
-        for c in plain:
-            if not any(rim.same(c, x) for x in colors):
-                missing.append(f"{c.hex()} at {(k + 0.5) * STEP_DEG:.2f} deg")
-    assert missing == [], missing[:6]
-
-
-def _fall_back(forecast: list[dict[str, object]], now: str) -> rt.Scenario:
-    return weather_scenario(
-        json.dumps(forecast),
-        now=now,
-        states=(fx.weather_state(),),
-        calendars=fx.WEATHER_FALL_BACK.calendars,
-    )
 
 
 def test_the_fall_back_days_repeated_hour_shows_the_later_forecast_hour() -> (
@@ -433,319 +211,115 @@ def test_the_fall_back_days_repeated_hour_shows_the_later_forecast_hour() -> (
 ):
     """On the fall-back day the 02:00 arc shows the later of its two forecast
     hours (02:00 CET, 30 °C at 90 %), not the earlier (02:00 CEST, -10 °C at 20
-    %): its colours are those another card shows for a lone 30 °C, 90 % hour,
-    and not those of a lone -10 °C, 20 % hour."""
-    now = fx.WEATHER_FALL_BACK.now
-    scenario = fx.WEATHER_FALL_BACK.scenario()
-    frame = render_ok(scenario)
-    control = control_of(scenario)
-    assert_shows_weather(frame, control, "the fall-back day")
-    profile = weather_colors(frame, control)
-    got, why = steady(profile, 2)
-    assert why == []
-    # 03:00 CET is 02:00Z: a lone hour there, at each pair of values.
-    lone = "2031-10-26T02:00:00+00:00"
-    refs = {}
-    for name, values in (("later", (30, 90)), ("earlier", (-10, 20))):
-        ref = _fall_back(fx.hourly(lone, [values[0]], [values[1]]), now)
-        ref_frame = render_ok(ref)
-        ref_colors, _ = steady(weather_colors(ref_frame, control_of(ref)), 3)
-        assert ref_colors, f"a lone {values} hour shows no weather colour"
-        refs[name] = ref_colors
-    assert same_set(got, refs["later"]), (
-        f"02:00 shows {_describe(got)}, the later hour shows "
-        f"{_describe(refs['later'])}, the earlier {_describe(refs['earlier'])}"
-    )
+    %)."""
+    frame = render_ok(fx.WEATHER_FALL_BACK.scenario())
+    warmth, rain = graphs(frame)[2]
+    assert rain.px == pytest.approx(5.4, abs=WIDTH_TOLERANCE_PX)
+    assert warmth.color is not None
+    assert hue_of(warmth.color) == pytest.approx(0, abs=HUE_TOLERANCE)
 
 
-def test_show_sun_false_keeps_the_weather_stripes_and_darkens_day_night() -> (
-    None
-):
-    """False``: the weather stripes keep their colours (each hour's as on the
-    same card with the sun shown), and no day/night colour shows anywhere (the
-    day/night stripe shows the dial's dark colour)."""
-    shown = render_ok(DAY_SCENARIO)
-    control = control_of(DAY_SCENARIO)
-    assert_shows_weather(shown, control, "the card with the sun shown")
-    hidden_sc = weather_scenario(
-        fx.day_forecast(), config={**fx.WEATHER_CONFIG, "show_sun": False}
+def test_show_sun_false_keeps_the_graphs() -> None:
+    hidden = render_ok(
+        weather_scenario(
+            fx.day_forecast(), config={**fx.WEATHER_CONFIG, "show_sun": False}
+        )
     )
-    hidden = render_ok(hidden_sc)
-    dark = gutter_dark(hidden)
-    want = hour_sets(shown, control)
-    got_profile = sky_colors(hidden)
-    failures = []
-    for hour in range(24):
-        for angle, colors in hour_samples(got_profile, hour):
-            painted = [c for c in colors if not rim.same(c, dark)]
-            if not same_set(painted, want[hour]):
-                failures.append(
-                    f"at {angle:.2f} deg: {_describe(painted)}, want the "
-                    f"weather colours {_describe(want[hour])} alone"
-                )
-                break
-    assert failures == [], failures[:6]
+    want = graphs(render_ok(DAY_SCENARIO))
+    assert_shows(graphs(hidden), want, "show_sun false")
 
 
 # ---------------------------------------------------------------------------
-# Which colour a value gets
+# Which color a value gets
 # ---------------------------------------------------------------------------
 
-
-def _split(
-    sets: Sequence[list[rt.Color]],
-) -> tuple[rt.Color | None, list[rt.Color | None]]:
-    """With one stripe's value constant, that stripe's colour (common to
-    every hour) and, per hour, the other stripe's (``None`` where only the
-    common one shows)."""
-    common = [
-        c for c in sets[0] if all(any(rim.same(c, k) for k in s) for s in sets)
-    ]
-    assert len(common) <= 1, (
-        f"several colours on every hour: {_describe(common)}"
-    )
-    held = common[0] if common else None
-    out: list[rt.Color | None] = []
-    for s in sets:
-        rest = [c for c in s if held is None or not rim.same(c, held)]
-        assert len(rest) <= 1, f"more than one varying colour {_describe(rest)}"
-        out.append(rest[0] if rest else None)
-    return held, out
+HUE_TOLERANCE = 2.0
+STRONG_SATURATION = 0.5
+GRAPHIC_CONTRAST = 3.0
+RAIN_CONTRAST = 1.5
+CHILLY_C = 3
 
 
 def hue_of(color: rt.Color) -> float:
     """The HSL hue in degrees, read -60..300 so red sits at 0."""
-    h, _, s = colorsys.rgb_to_hls(color.r / 255, color.g / 255, color.b / 255)
-    assert s >= MIN_SATURATION, f"{color.hex()} has no hue (saturation {s:.3f})"
-    deg = h * 360
-    return deg - 360 if deg > 300 else deg
+    hue, _, _ = rt.hsl(color)
+    return hue - 360 if hue > 300 else hue
 
 
-TEMPERATURE_SCENARIO = weather_scenario(
-    day_forecast(fx.DAY_TEMPERATURES, [CONSTANT_CHANCE] * 24)
-)
+def scale_hue(celsius: float) -> float:
+    """240 degrees (blue) at -10 °C and below, 0 (red) at 30 °C and above."""
+    return 240 * (30 - min(30, max(-10, celsius))) / 40
 
 
-def temperature_colors(scenario: rt.Scenario) -> list[rt.Color | None]:
-    frame = render_ok(scenario)
-    control = control_of(scenario)
-    assert_shows_weather(frame, control, "a day of temperatures")
-    _, per_hour = _split(hour_sets(frame, control))
-    return per_hour
+def test_temperatures_and_rain_have_their_colors() -> None:
+    """Criterion 8: from -25 to 45 °C each temperature's hue is today's, in a
+    strong color; the rain is one blue whatever its chance; both are 3:1
+    against the dial, and the blue 1.5:1 against each temperature under 3
+    °C."""
+    ink = Ink(render_ok(DAY_SCENARIO))
+    surface = ink.surface(ink.half - MIDDLE_PX)
+    shown = graphs(render_ok(DAY_SCENARIO))
+    # A high chance of rain, and a low one apart from it.
+    two = hourly_from(fx.at(10), [5] * 6, [100, 100, 0, 0, 20, 20])
+    apart = graphs(render_ok(weather_scenario(json.dumps(two), now=fx.at(9))))
+    blues = [rain.color for _, rain in (*shown, *apart) if rain.color]
+    assert blues and all(same(blue, blues[0]) for blue in blues)
+    blue = blues[0]
+    assert 190 <= hue_of(blue) <= 240, rt.describe_color(blue)
+    assert rt.contrast(blue, surface) >= GRAPHIC_CONTRAST
+    failures = []
+    for celsius, (warmth, _) in zip(fx.DAY_TEMPERATURES, shown, strict=True):
+        color = warmth.color
+        assert color is not None, f"{celsius} °C shows nothing"
+        if not (
+            abs(hue_of(color) - scale_hue(celsius)) <= HUE_TOLERANCE
+            and rt.hsl(color)[1] >= STRONG_SATURATION
+            and rt.contrast(color, surface) >= GRAPHIC_CONTRAST
+            and (
+                celsius >= CHILLY_C or rt.contrast(color, blue) >= RAIN_CONTRAST
+            )
+        ):
+            failures.append(f"{celsius} °C: {rt.describe_color(color)}")
+    assert failures == []
 
 
-def test_a_warmer_hour_has_a_hue_no_higher_than_a_colder_one() -> None:
-    """For any two forecast hours at t1 < t2 (from -25 to 45 °C, at a constant
-    60 % chance), t1's colour has an HSL hue at least as high as t2's."""
-    colors = temperature_colors(TEMPERATURE_SCENARIO)
-    assert all(c is not None for c in colors), (
-        "an hour has no temperature colour"
+def test_an_in_between_color_is_that_of_the_in_between_temperature() -> None:
+    """Criterion 8: between an hour of 0 °C and one of 20 °C, the hue is that
+    of the temperature the graph's width stands for."""
+    scenario = weather_scenario(
+        json.dumps(hourly_from(fx.at(10), [0, 20], [0, 0])), now=fx.at(9, 30)
     )
-    hues = [
-        (t, hue_of(c))
-        for t, c in zip(fx.DAY_TEMPERATURES, colors, strict=True)
-        if c
-    ]
-    failures = [
-        f"{t1} °C hue {h1:.1f} < {t2} °C hue {h2:.1f}"
-        for t1, h1 in hues
-        for t2, h2 in hues
-        if t1 < t2 and h1 < h2 - HUE_SLACK
-    ]
-    assert failures == [], failures[:6]
-
-
-@pytest.mark.parametrize(
-    ("temperature", "hue"),
-    [(-25, COLD_HUE), (-15, COLD_HUE), (-10, COLD_HUE),
-     (30, HOT_HUE), (35, HOT_HUE), (45, HOT_HUE)],
-    ids=lambda v: str(v),
-)  # fmt: skip
-def test_the_hue_is_blue_at_or_below_minus_10_and_red_at_or_above_30(
-    temperature: float, hue: float
-) -> None:
-    """The hue is 240 degrees (blue) at -10 °C and below and 0 (red) at 30 °C
-    and above, clamped at both ends."""
-    colors = temperature_colors(TEMPERATURE_SCENARIO)
-    color = colors[fx.DAY_TEMPERATURES.index(temperature)]
-    assert color is not None, f"no temperature colour at {temperature} °C"
-    got = hue_of(color)
-    assert abs(got - hue) <= HUE_TOLERANCE, (
-        f"{temperature} °C is {color.hex()}, hue {got:.1f}, want {hue}"
-    )
+    ink = Ink(render_ok(scenario))
+    for k in range(1, 15):
+        warmth, _ = fills_at(ink, 10.5 * HOUR_DEG + k)
+        assert warmth.color is not None
+        want = scale_hue(20 * (warmth.px - 1) / 4)
+        assert hue_of(warmth.color) == pytest.approx(want, abs=10), k
 
 
 def test_fahrenheit_temperatures_are_converted_before_the_hue() -> None:
-    """An entity reading in °F colours each hour as an entity reading the same
-    temperatures in °C does."""
+    """An entity reading in °F shows the graphs of one reading the same
+    temperatures in °C."""
+    chances = [CONSTANT_CHANCE] * 24
+    celsius = weather_scenario(day_forecast(fx.DAY_TEMPERATURES, chances))
     fahrenheit = weather_scenario(
-        day_forecast(
-            [fx.fahrenheit(t) for t in fx.DAY_TEMPERATURES],
-            [CONSTANT_CHANCE] * 24,
-        ),
+        day_forecast([fx.fahrenheit(t) for t in fx.DAY_TEMPERATURES], chances),
         states=(fx.weather_state(unit="°F"), fx._WEATHER_SKY),
     )
-    want = temperature_colors(TEMPERATURE_SCENARIO)
-    got = temperature_colors(fahrenheit)
-    failures = [
-        f"{t} °C: {g.hex() if g else None} in °F, {w.hex() if w else None} in °C"
-        for t, g, w in zip(fx.DAY_TEMPERATURES, got, want, strict=True)
-        if g is None or w is None or not rim.same(g, w)
-    ]
-    assert failures == [], failures[:6]
-
-
-CHANCE_SCENARIO = weather_scenario(
-    day_forecast([CONSTANT_TEMPERATURE] * 24, fx.DAY_CHANCES)
-)
-
-
-def chance_colors() -> tuple[rt.Color, list[rt.Color | None]]:
-    frame = render_ok(CHANCE_SCENARIO)
-    control = control_of(CHANCE_SCENARIO)
-    assert_shows_weather(frame, control, "a day of precipitation chances")
-    return gutter_dark(frame), _split(hour_sets(frame, control))[1]
-
-
-def test_a_higher_chance_has_at_least_the_contrast_of_a_lower_one() -> None:
-    """For any two forecast hours at chances p1 < p2 (each clamped to 0-100 %,
-    so -20 % reads as 0 and 130 % as 100), p2's colour has at least the
-    contrast against the gutter that p1's has."""
-    dark, colors = chance_colors()
-    shown = [
-        (fx.chance(p), rt.contrast(c, dark) if c is not None else 1.0)
-        for p, c in zip(fx.DAY_CHANCES, colors, strict=True)
-    ]
-    failures = [
-        f"{p1} % at {c1:.2f}:1 above {p2} % at {c2:.2f}:1"
-        for p1, c1 in shown
-        for p2, c2 in shown
-        if p1 is not None
-        and p2 is not None
-        and p1 < p2
-        and c2 < c1 - CONTRAST_SLACK
-    ]
-    assert any(c is not None for c in colors), "no hour shows a chance colour"
-    assert failures == [], failures[:6]
-
-
-@pytest.mark.parametrize("raw", [0, -20], ids=["zero", "below_zero"])
-def test_a_zero_chance_shows_the_gutters_dark_colour(raw: int) -> None:
-    """An hour at 0 % (or below, clamped) shows the gutter's dark colour on the
-    precipitation stripe: no colour but the temperature's paints its arc, while
-    a 5 % hour shows one."""
-    _, colors = chance_colors()
-    assert colors[fx.DAY_CHANCES.index(5)] is not None, "5 % shows no colour"
-    hour = fx.DAY_CHANCES.index(raw)
-    got = colors[hour]
-    assert got is None, (
-        f"{raw} % at {hour:02d}:00 paints {got.hex() if got else ''}"
-    )
-
-
-@pytest.mark.parametrize("raw", [100, 130], ids=["full", "above_full"])
-def test_a_full_chance_has_at_least_2_to_1_against_the_gutter(raw: int) -> None:
-    """A 100 % hour (or above, clamped) is at least 2:1 against the gutter's
-    dark colour."""
-    dark, colors = chance_colors()
-    color = colors[fx.DAY_CHANCES.index(raw)]
-    assert color is not None, f"{raw} % shows no colour"
-    ratio = rt.contrast(color, dark)
-    assert ratio >= FULL_CHANCE_CONTRAST, (
-        f"{raw} % is {color.hex()}, {ratio:.2f}:1 against {dark.hex()}"
-    )
+    got, want = (graphs(render_ok(s)) for s in (fahrenheit, celsius))
+    assert_shows(got, want, "°F")
 
 
 # ---------------------------------------------------------------------------
 # How wide a value fills
 # ---------------------------------------------------------------------------
 
-# The sky band lies 20 to 38 px in from the dial's edge and the weather band is
-# its inner 12 px, so the two fills meet 32 px in.
-MIDDLE_PX = 32
-FILL_PX = 6
-# The middle of the px that stays dark, the outermost of the weather band, and
-# of the innermost and the outermost px of the day/night stripe.
-DARK_LINE_PX = 26.5
-STRIPE_EDGES_PX = (25.5, 20.5)
-DEPTH_STEP_PX = 0.1
-WIDTH_TOLERANCE_PX = 0.5
-# Read this many px past a full rain fill, so one that runs over shows.
-OVERRUN_PX = 2
-# What shows at a dial angle and a depth, px in from the dial's edge.
-Layer = Callable[[float, float], rt.Color | None]
-
-
-def _layer(frame: rt.Frame, el: rt.Element, width: int) -> Layer:
-    """What *el* paints on a dial *width* px across: an HTML element the size
-    of the dial, whole or masked to a ring, or a filled ``<path>`` in an
-    ``<svg>`` the size of the dial."""
-    paint = frame.paint(el)
-    if paint is None:
-        return lambda angle, depth: None
-    fill, svg = paint.rendered, geo.owning_svg(el)
-    if svg is None:
-        mask = frame.cascade.computed(el).value("mask") or ""
-        edges = [float(v) for v in re.findall(r"100% - ([\d.]+)px", mask)]
-        low, high = min(edges, default=0), max(edges, default=width)
-        painters = rim._css_painters(frame, el) or [lambda angle: fill]
-        assert len(painters) == 1, (
-            f"cannot read the {len(painters)} gradients of one <{el.tag}>"
-        )
-        (painter,) = painters
-        return lambda angle, depth: (
-            painter(angle) if low <= depth <= high else None
-        )
-    assert el.tag == "path", f"cannot read what a <{el.tag}> paints"
-    shape, (cx, cy) = geo.outline([el]), geo.view_center(svg)
-
-    def path(angle: float, depth: float) -> rt.Color | None:
-        r = (width / 2 - depth) * 2 * cx / width
-        x = cx + r * math.sin(math.radians(angle))
-        y = cy - r * math.cos(math.radians(angle))
-        return fill if shape.contains(x, y) else None
-
-    return path
-
-
-def shown_at(frame: rt.Frame, width: int) -> Callable[[float, float], rt.Color]:
-    """The colour that shows at a dial angle and a depth of the sky band."""
-    layers = [_layer(frame, el, width) for el in sky_elements(frame)][::-1]
-
-    def shown(angle: float, depth: float) -> rt.Color:
-        colors = (layer(angle, depth) for layer in layers)
-        return next(c for c in colors if c is not None)
-
-    return shown
-
-
-def fills(
-    shown: Callable[[float, float], rt.Color], dark: rt.Color
-) -> tuple[dict[int, float], dict[int, float]]:
-    """How many px the weather band is coloured outward and inward from its
-    middle, half-way through each hour that shows a colour there; NaN where
-    dark lies between a colour and the middle."""
-    out: tuple[dict[int, float], dict[int, float]] = ({}, {})
-    for hour in range(24):
-        angle = (hour + 0.5) * HOUR_DEG
-        for side, reach in enumerate((-FILL_PX, FILL_PX + OVERRUN_PX)):
-            steps = round(abs(reach) / DEPTH_STEP_PX)
-            lit = []
-            for k in range(steps):
-                depth = MIDDLE_PX + (k + 0.5) * reach / steps
-                lit.append(not rim.same(shown(angle, depth), dark))
-            if any(lit):
-                solid = all(lit[: sum(lit)])
-                out[side][hour] = (
-                    sum(lit) * DEPTH_STEP_PX if solid else math.nan
-                )
-    return out
-
 
 @dataclass(frozen=True)
 class Graph:
     """The forecast hours from ``first`` on, and the px each hour fills
-    outward and inward at each instant the card is shown."""
+    outward and inward at its middle, at each instant the card is shown; an
+    hour without a value is left out."""
 
     id: str
     first: str
@@ -761,14 +335,15 @@ GRAPHS = [
     Graph("mixed_on_a_280_px_dial", fx.at(20),
           [-15, 0, 5, 35, 45, -25], [0, 50, 100, 130, 50, 50],
           {fx.at(19, 30): (
-              {20: 1, 21: 2.2, 22: 2.6, 23: 5}, {21: 3, 22: 6, 23: 6},
+              {20: 1, 21: 2.2, 22: 2.6, 23: 5}, {20: 0, 21: 3, 22: 6, 23: 6},
           )}, width=280),
     # The hour without a temperature is not a 0 °C one: 15 °C stays coldest.
-    # 15.4 °C, not rounded, is 1 + 4 * 0.4 px. By day these olive yellows look
-    # much like the stripe beside them.
+    # 15.4 °C, not rounded, is 1 + 4 * 0.4 px.
     Graph("missing_values", fx.at(10),
           [15, None, 15.4, 16], [fx.OMIT, -20, 75, 0],
-          {fx.at(9, 30): ({10: 1, 12: 2.6, 13: 5}, {12: 4.5})}),
+          {fx.at(9, 30): ({10: 1, 12: 2.6, 13: 5}, {11: 0, 12: 4.5, 13: 0})}),
+    Graph("jumps", fx.at(10), [5, 30, 5], [0, 100, 0],
+          {fx.at(9, 30): ({10: 1, 11: 5, 12: 1}, {10: 0, 11: 6, 12: 0})}),
     Graph("all_equal", fx.at(10), [7, 7], [25, 10],
           {fx.at(9, 30): ({10: 5, 11: 5}, {10: 1.5, 11: 0.6})}),
     # Each hour that ends leaves the range, with no new forecast, down to one
@@ -793,17 +368,24 @@ GRAPHS = [
           {f"{fx.FALL_DAY_ISO}T00:30:00+02:00": (
               {0: 1, 1: 1 + 40 / 15, 3: 5}, {0: 3, 1: 1.5, 3: 6},
           )}),
+    # No hour starts at 02:00, so both graphs end at 02:00 and start at 03:00.
+    Graph("spring_forward", f"{fx.SPRING_DAY_ISO}T00:00:00+01:00",
+          [0, 5, 10, 20], [50, 50, 100, 100],
+          {f"{fx.SPRING_DAY_ISO}T00:30:00+01:00": (
+              {0: 1, 1: 2, 3: 3, 4: 5}, {0: 3, 1: 3, 3: 6, 4: 6},
+          )}),
 ]  # fmt: skip
 
 
 @pytest.mark.parametrize("row", GRAPHS, ids=[g.id for g in GRAPHS])
-def test_each_hour_fills_by_its_temperature_and_its_chance(row: Graph) -> None:
-    """Sectograph Icons and Weather Graphs, criteria 6 and 7: from the middle
-    of the weather band, an hour's temperature fills 1 to 5 px outward by its
-    place in the shown hours' range (5 px when all are equal) and its chance,
-    clamped, 6 px per 100 % inward; a missing value fills nothing, and the rest
-    of the band is dark. At every hour the px beside the day/night stripe is
-    dark at its middle, and the stripe is one colour from edge to edge."""
+def test_the_graphs_go_smoothly_through_each_hours_value(row: Graph) -> None:
+    """Criterion 7: at each hour's middle the temperature reaches 1 to 5 px
+    outward by its place in the shown hours' range (5 px when all are equal)
+    and the chance, clamped, 6 px per 100 % inward. Between the middles the
+    width goes one way, without a step and never beyond either value; it stays
+    level from the start of a run of hours to its first middle and from its last
+    middle to its end, and shows nothing beyond. The outermost px of the band
+    stays dark."""
     scenario = weather_scenario(
         json.dumps(hourly_from(row.first, row.temperatures, row.chances)),
         now=next(iter(row.shown)),
@@ -811,138 +393,102 @@ def test_each_hour_fills_by_its_temperature_and_its_chance(row: Graph) -> None:
         width=row.width,
     )
     for frame in render_frames(scenario).frames:
-        dark, shown = gutter_dark(frame), shown_at(frame, row.width)
-        got = fills(shown, dark)
-        for side, want in enumerate(row.shown[frame.now]):
-            assert got[side] == pytest.approx(want, abs=WIDTH_TOLERANCE_PX), (
-                f"{('outward', 'inward')[side]} at {frame.now}"
-            )
+        ink = Ink(frame)
+        # Every degree from half a degree past midnight on.
+        shown = [fills_at(ink, k + 0.5) for k in range(360)]
+        for side, values in enumerate(row.shown[frame.now]):
+            got = [fills[side].px for fills in shown]
+            what = f"{('outward', 'inward')[side]} at {frame.now}"
+            for k, px in enumerate(got):
+                low, high = _span(values, k)
+                assert min(low, high) - 0.3 <= px <= max(low, high) + 0.3, (
+                    f"{px:.1f} px at {k + 0.5} deg, want {low} to {high} {what}"
+                )
+                if low == high or k % 15 == 7:
+                    continue
+                on = (px - got[k - 1]) * (1 if high > low else -1)
+                assert -0.15 <= on <= 1.2, f"{on:.1f} px on at {k} deg, {what}"
         for hour in range(24):
             angle = (hour + 0.5) * HOUR_DEG
-            line = shown(angle, DARK_LINE_PX)
-            assert rim.same(line, dark), (
-                f"no dark line at {hour}:30: {line.hex()}, seen at {frame.now}"
+            assert ink.bare(angle, ink.half - DARK_LINE_PX), (
+                f"no dark px at {hour}"
             )
-            inner, outer = (shown(angle, px) for px in STRIPE_EDGES_PX)
-            assert rim.same(inner, outer), (
-                f"the day/night stripe at {hour}:30 is {outer.hex()} but "
-                f"{inner.hex()} at its inner edge, seen at {frame.now}"
-            )
+
+
+def _span(values: Mapping[int, float], k: int) -> tuple[float, float]:
+    """The px at the hours' middles before and after half a degree past *k*,
+    or the value of a middle itself and beside a hole; 0 in a hole."""
+    hour, degree = divmod(k, 15)
+    if hour not in values:
+        return 0.0, 0.0
+    own = values[hour]
+    if degree < 7:
+        return values.get(hour - 1, own), own
+    return own, values.get(hour + 1, own) if degree > 7 else own
 
 
 def test_the_weather_band_has_no_read_out_and_no_legend() -> None:
-    """Criterion 6: nothing painting the sky band has a tooltip, and the card
-    shows no text the same card without the weather does not (10:00 and 11:00
-    have no weather mark)."""
+    """Criterion 7: the card has no tooltip and no text that the same card
+    without the weather does not have (10:00 and 11:00 have no weather
+    mark)."""
     scenario = weather_scenario(
         json.dumps(hourly_from(fx.at(10), [5, 9], [40, 80])), now=fx.at(9, 30)
     )
     frame, control = render_ok(scenario), control_of(scenario)
-    assert_shows_weather(frame, control, "two forecast hours")
-    tips = [t for el in sky_elements(frame) if (t := rt.tooltip_of(el))]
-    assert tips == []
+    assert_shows_weather(frame, "two forecast hours")
+    tips, plain = (
+        [t for el in f.root.iter() if (t := rt.tooltip_of(el))]
+        for f in (frame, control)
+    )
+    assert tips == plain
     assert visible_text(frame) == visible_text(control)
 
 
 # ---------------------------------------------------------------------------
-# Dark arcs
+# Missing hours and values
 # ---------------------------------------------------------------------------
 
 
-def test_ended_hours_and_hours_beyond_the_forecast_show_dark() -> None:
+def test_ended_hours_and_hours_beyond_the_forecast_show_nothing() -> None:
     """At 10:30, with forecast hours from 08:00 to 18:00 (and the day before's
-    last hour), the arcs before 10:00 (no forecast hour, or one that ended at
-    09:00 and 10:00) and from 18:00 show no weather colour; 10:00, which has
-    not ended, shows its colours."""
-    scenario = fx.WEATHER_ENDED_AND_MISSING.scenario()
-    frame = render_ok(scenario)
-    control = control_of(scenario)
-    profile = weather_colors(frame, control)
-    lit, _ = steady(profile, 10)
-    assert len(lit) == 2, f"10:00 shows {_describe(lit)}, want two colours"
-    failures = []
-    for hour in [*range(10), *range(18, 24)]:
-        for angle, colors in hour_samples(profile, hour):
-            if colors:
-                failures.append(
-                    f"{angle:.2f} deg ({hour:02d}:00): {_describe(colors)}"
-                )
-                break
-    assert failures == [], failures[:6]
-
-
-@dataclass(frozen=True)
-class Missing:
-    """An hour of a day whose other stripe's value is held constant, with
-    its own stripe's value missing or non-numeric."""
-
-    id: str
-    stripe: str
-    value: object
-
-
-MISSING = [
-    Missing("temperature_left_out", "temperature", fx.OMIT),
-    Missing("temperature_null", "temperature", None),
-    Missing("temperature_a_word", "temperature", "warm"),
-    Missing("temperature_an_object", "temperature", {"value": 12}),
-    Missing("chance_left_out", "chance", fx.OMIT),
-    Missing("chance_null", "chance", None),
-    Missing("chance_a_word", "chance", "lots"),
-]
-MISSING_HOUR = 13
-
-
-@pytest.mark.parametrize("row", MISSING, ids=[r.id for r in MISSING])
-def test_a_missing_value_darkens_only_its_own_stripe(row: Missing) -> None:
-    """An hour whose temperature (or chance) is missing or not a number shows
-    only the other stripe's colour there: the constant one's, which every other
-    hour shows too."""
-    temps: list[object] = list(fx.DAY_TEMPERATURES)
-    chances: list[object] = list(fx.DAY_CHANCES)
-    if row.stripe == "temperature":
-        chances = [CONSTANT_CHANCE] * 24
-        temps[MISSING_HOUR] = row.value
-    else:
-        temps = [CONSTANT_TEMPERATURE] * 24
-        chances = [max(5, c) for c in fx.DAY_CHANCES]
-        chances[MISSING_HOUR] = row.value
-    scenario = weather_scenario(day_forecast(temps, chances))
-    frame = render_ok(scenario)
-    control = control_of(scenario)
-    assert_shows_weather(frame, control, row.id)
-    sets = hour_sets(frame, control)
-    held, varying = _split(sets)
-    assert held is not None, "no colour is common to every hour"
-    others = [v for h, v in enumerate(varying) if h != MISSING_HOUR]
-    assert all(v is not None for v in others), "another hour lacks its colour"
-    assert varying[MISSING_HOUR] is None, (
-        f"{MISSING_HOUR}:00 shows {_describe(sets[MISSING_HOUR])} with its "
-        f"{row.stripe} {row.value!r}"
+    last hour), both graphs run from 10:00, the hour that has not ended, to
+    18:00."""
+    ink = Ink(render_ok(fx.WEATHER_ENDED_AND_MISSING.scenario()))
+    for at, lit in ((149.5, False), (150.5, True), (270.5, False)):
+        assert bool(fills_at(ink, at)[0].px) is lit, at
+    bare = [*range(10), *range(18, 24)]
+    assert not any(
+        fill.px for h in bare for fill in fills_at(ink, (h + 0.5) * HOUR_DEG)
     )
 
 
-def test_the_spring_forward_hour_shows_dark() -> None:
-    """On the spring-forward day no forecast hour starts at 02:00, so its arc
-    shows no weather colour, while 01:00 and 03:00 show theirs."""
-    scenario = fx.WEATHER_SPRING_FORWARD.scenario()
-    frame = render_ok(scenario)
-    control = control_of(scenario)
-    profile = weather_colors(frame, control)
-    for hour in (1, 3):
-        lit, why = steady(profile, hour)
-        assert why == [] and len(lit) == 2, (
-            f"{hour:02d}:00 shows {_describe(lit)}, want two colours"
-        )
-    dark = [
-        f"{a:.2f} deg: {_describe(c)}" for a, c in hour_samples(profile, 2) if c
+MISSING = [
+    (0, fx.OMIT), (0, None), (0, "warm"), (0, {"value": 12}),
+    (1, fx.OMIT), (1, None), (1, "lots"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("side", "value"), MISSING, ids=str)
+def test_a_missing_value_leaves_a_hole_in_its_own_graph(
+    side: int, value: object
+) -> None:
+    """An hour whose temperature (or chance) is missing or not a number shows
+    only the other graph."""
+    values: list[list[object]] = [
+        [CONSTANT_TEMPERATURE] * 24,
+        [CONSTANT_CHANCE] * 24,
     ]
-    assert dark == [], dark[:4]
+    values[side][13] = value
+    shown = graphs(render_ok(weather_scenario(day_forecast(*values))))
+    got = [[bool(fill.px) for fill in fills] for fills in shown]
+    want = [[True, True] for _ in range(24)]
+    want[13][side] = False
+    assert got == want
 
 
 @dataclass(frozen=True)
 class NoWeather:
-    """A card whose sky band must look as without the weather stripes."""
+    """A card that must show no graph."""
 
     id: str
     forecast: str | None = None
@@ -996,34 +542,20 @@ def visible_text(frame: rt.Frame) -> str:
 
 
 @pytest.mark.parametrize("row", NO_WEATHER, ids=[r.id for r in NO_WEATHER])
-def test_without_a_usable_forecast_the_sky_band_is_day_night_only(
+def test_without_a_usable_forecast_there_are_no_graphs(
     row: NoWeather,
 ) -> None:
     """With no weather entity named, the entity missing or unavailable (even
     when its subscription still sends hours), the subscription failing, or no
     forecast hour (``null``, empty, hours of other days only, entries without a
-    time, every hour ended), the sky band paints exactly what the same card
-    paints without a weather entity, and the card renders no error and no other
-    text for it. The control (a usable forecast on the same day) shows weather
-    colours, so the plain sky band is the card's decision."""
-    control_sc = weather_scenario(_GOOD)
-    assert_shows_weather(
-        render_ok(control_sc), control_of(control_sc), "the control"
-    )
+    time, every hour ended), the card shows no graph, no error and no other
+    text for it. The control (a usable forecast on the same day) shows its
+    graphs."""
+    assert_shows_weather(render_ok(weather_scenario(_GOOD)), "the control")
     scenario = _no_weather_scenario(row)
     frame = render_ok(scenario)
-    plain = control_of(scenario)
-    failures = []
-    for k, (got, want) in enumerate(
-        zip(sky_colors(frame), sky_colors(plain), strict=True)
-    ):
-        if not same_set(got, want):
-            failures.append(
-                f"{(k + 0.5) * STEP_DEG:.2f} deg: {_describe(got)}, without "
-                f"the weather entity {_describe(want)}"
-            )
-    assert failures == [], failures[:6]
-    assert visible_text(frame) == visible_text(plain)
+    assert not shows_weather(frame)
+    assert visible_text(frame) == visible_text(control_of(scenario))
 
 
 # ---------------------------------------------------------------------------
@@ -1040,31 +572,21 @@ SUBSCRIBE_MESSAGE = {
 }
 
 
-def reference_sets(forecast: str, now: str) -> list[list[rt.Color]]:
-    """Each hour's weather colours on a card set up at *now* showing
-    *forecast* from the start (asserting it shows some)."""
-    scenario = weather_scenario(forecast, now=now)
-    frame = render_ok(scenario)
-    control = control_of(scenario)
-    assert_shows_weather(frame, control, f"the reference card at {now}")
-    profile = weather_colors(frame, control)
-    return [steady(profile, h)[0] for h in range(24)]
-
-
-def shown_sets(
-    rendered: rt.Rendered, scenario: rt.Scenario, now: str
-) -> list[list[rt.Color]]:
-    profile = weather_colors(rendered.frame(now), control_of(scenario, now))
-    return [steady(profile, h)[0] for h in range(24)]
+def reference_graphs(forecast: str, now: str) -> list[Fills]:
+    """The graphs of a card set up at *now* that shows *forecast* from the
+    start."""
+    frame = render_ok(weather_scenario(forecast, now=now))
+    assert_shows_weather(frame, f"the reference card at {now}")
+    return graphs(frame)
 
 
 def assert_shows(
-    got: Sequence[list[rt.Color]], want: Sequence[list[rt.Color]], what: str
+    got: Sequence[Fills], want: Sequence[Fills], what: str
 ) -> None:
     off = [
-        f"{h:02d}:00 shows {_describe(g)}, want {_describe(w)}"
+        f"{h:02d}:00 shows {g}, want {w}"
         for h, (g, w) in enumerate(zip(got, want, strict=True))
-        if not same_set(g, w)
+        if g != w
     ]
     assert off == [], f"{what}: {off[:4]}"
 
@@ -1086,7 +608,7 @@ START = fx.at(9, 0)
 
 def test_a_new_forecast_shows_within_a_minute() -> None:
     """Home Assistant pushes a new forecast (every hour hot after every hour
-    cold); a minute later the stripes show it, as a card set up with it shows
+    cold); a minute later the graphs show it, as a card set up with it shows
     it."""
     push = _later(START, 120)
     after = _later(push, 60)
@@ -1097,13 +619,13 @@ def test_a_new_forecast_shows_within_a_minute() -> None:
     )
     rendered = render_frames(scenario)
     assert_shows(
-        shown_sets(rendered, scenario, START),
-        reference_sets(COLD_DAY, START),
+        graphs(rendered.frame(START)),
+        reference_graphs(COLD_DAY, START),
         "before the push",
     )
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "a minute after the push",
     )
 
@@ -1117,15 +639,9 @@ def test_an_hour_that_ends_turns_dark_within_a_minute() -> None:
         fx.day_forecast(), now=before, frames=(before, after)
     )
     rendered = render_frames(scenario)
-    lit = shown_sets(rendered, scenario, before)[10]
-    assert lit, "10:00 shows no weather colour before it ends"
-    profile = weather_colors(rendered.frame(after), control_of(scenario, after))
-    dark = [
-        f"{a:.2f} deg: {_describe(c)}"
-        for a, c in hour_samples(profile, 10)
-        if c
-    ]
-    assert dark == [], dark[:4]
+    lit, dark = (graphs(rendered.frame(at))[10] for at in (before, after))
+    assert all(fill.px for fill in lit), "10:00 shows nothing before it ends"
+    assert not any(fill.px for fill in dark)
 
 
 def test_the_next_dial_day_shows_its_forecast_hours_within_a_minute() -> None:
@@ -1139,8 +655,8 @@ def test_the_next_dial_day_shows_its_forecast_hours_within_a_minute() -> None:
     )
     rendered = render_frames(scenario)
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(fx.day_forecast(), after),
+        graphs(rendered.frame(after)),
+        reference_graphs(fx.day_forecast(), after),
         "a minute after midnight",
     )
 
@@ -1169,8 +685,8 @@ def test_a_card_back_on_the_page_holds_one_subscription_with_the_latest() -> (
     assert rendered.frame(gone).held() == []
     assert_holds_one(rendered.frame(after))
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "a minute after coming back",
     )
 
@@ -1195,8 +711,8 @@ def test_a_reconnect_leaves_one_subscription_on_the_new_connection() -> None:
     old = [s for s in rendered.frame(after).subscriptions if s.id == first.id]
     assert [s.state for s in old] == ["closed"]
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "a minute after the reconnect",
     )
 
@@ -1232,8 +748,8 @@ def test_a_returning_weather_entity_brings_one_subscription(
     rendered = render_frames(scenario)
     assert_holds_one(rendered.frame(after))
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "a minute after the entity came back",
     )
 
@@ -1299,7 +815,7 @@ def test_a_message_from_a_closed_or_replaced_subscription_changes_nothing(
 ) -> None:
     """After a reconnect, or after the card left the page and came back, a late
     message reaches the old subscription's callback (a day at 45 °C and 0 %); a
-    minute later the stripes still show the current subscription's forecast."""
+    minute later the graphs still show the current subscription's forecast."""
     change = _later(START, 60)
     stray = _later(change, 60)
     after = _later(stray, 60)
@@ -1325,8 +841,8 @@ def test_a_message_from_a_closed_or_replaced_subscription_changes_nothing(
     rendered = render_frames(scenario)
     assert_holds_one(rendered.frame(stray))
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "a minute after the stray message",
     )
 
@@ -1405,8 +921,8 @@ def test_a_reconnect_of_the_same_connection_leaves_one_subscription(
         "the card called an unsubscribe of the dropped socket"
     )
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "a minute after the reconnect",
     )
 
@@ -1417,9 +933,9 @@ def test_a_reconnect_of_the_same_connection_leaves_one_subscription(
 def test_a_failed_reopen_after_a_forecast_showed(lost: bool) -> None:
     """The card shows a forecast, then Home Assistant reconnects with a new
     connection object and the new subscribe is rejected. Rejected because the
-    connection dropped, the stripes keep the forecast and the card subscribes
+    connection dropped, the graphs keep the forecast and the card subscribes
     again at its next tick (within a minute of the reconnect); rejected with an
-    error, the stripes look as they would without ``weather_entity`` and the
+    error, the graphs look as they would without ``weather_entity`` and the
     card waits a minute before it subscribes again."""
     reconnect = _later(START, 60)
     soon = _later(reconnect, 30)
@@ -1439,26 +955,25 @@ def test_a_failed_reopen_after_a_forecast_showed(lost: bool) -> None:
     assert [s.state for s in failed.subscriptions] == ["closed", "failed"]
     if lost:
         assert_shows(
-            shown_sets(rendered, scenario, reconnect),
-            reference_sets(COLD_DAY, reconnect),
+            graphs(rendered.frame(reconnect)),
+            reference_graphs(COLD_DAY, reconnect),
             "right after the connection-lost rejection",
         )
         assert_holds_one(rendered.frame(soon))
         assert_shows(
-            shown_sets(rendered, scenario, soon),
-            reference_sets(HOT_DAY, soon),
+            graphs(rendered.frame(soon)),
+            reference_graphs(HOT_DAY, soon),
             "30 s after the connection-lost rejection",
         )
         return
-    control = control_of(scenario, reconnect)
-    assert not shows_weather(failed, control), (
-        "the stripes still show a forecast after the subscription error"
+    assert not shows_weather(failed), (
+        "the graphs still show a forecast after the subscription error"
     )
     assert rendered.frame(soon).held() == [], "subscribed again within 30 s"
     assert_holds_one(rendered.frame(later))
     assert_shows(
-        shown_sets(rendered, scenario, later),
-        reference_sets(HOT_DAY, later),
+        graphs(rendered.frame(later)),
+        reference_graphs(HOT_DAY, later),
         "70 s after the subscription error",
     )
 
@@ -1484,8 +999,7 @@ def test_a_failing_subscription_is_retried_at_most_once_a_minute(
     rendered = render_frames(scenario)
     calls = [c["at"] for c in rendered.subscribe_calls]
     assert len(calls) == want, calls
-    control = control_of(scenario)
-    assert not shows_weather(rendered.frame(frames[-1]), control)
+    assert not shows_weather(rendered.frame(frames[-1]))
 
 
 def test_a_failed_close_still_leaves_one_subscription() -> None:
@@ -1596,11 +1110,11 @@ def test_an_entity_that_goes_unavailable_holds_no_subscription_until_back() -> (
     assert [s.state for s in unavailable.subscriptions if s.id == first.id] == [
         "closed"
     ]
-    assert not shows_weather(unavailable, control_of(scenario, gone))
+    assert not shows_weather(unavailable)
     assert_holds_one(rendered.frame(after))
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "a minute after the entity came back",
     )
 
@@ -1635,8 +1149,8 @@ def test_a_live_subscription_is_not_reopened(offset_s: int) -> None:
     assert len(calls) == 1, f"reopened: {calls}"
     assert_holds_one(rendered.frame(frames[-1]))
     assert_shows(
-        shown_sets(rendered, scenario, frames[-1]),
-        reference_sets(pushes[-1][1], frames[-1]),
+        graphs(rendered.frame(frames[-1])),
+        reference_graphs(pushes[-1][1], frames[-1]),
         "after 40 minutes of pushes",
     )
 
@@ -1664,16 +1178,16 @@ def test_a_subscription_whose_pushes_stop_is_reopened() -> None:
     calls = [c["at"] for c in rendered.subscribe_calls]
     assert len(calls) == 2, calls
     assert_shows(
-        shown_sets(rendered, scenario, frames[5]),
-        reference_sets(COLD_DAY, frames[5]),
+        graphs(rendered.frame(frames[5])),
+        reference_graphs(COLD_DAY, frames[5]),
         "25 minutes in, before the subscription counts as dead",
     )
     end = frames[-1]
     now = assert_holds_one(rendered.frame(end))
     assert now.id == 2, rendered.frame(end).subscriptions
     assert_shows(
-        shown_sets(rendered, scenario, end),
-        reference_sets(HOT_DAY, end),
+        graphs(rendered.frame(end)),
+        reference_graphs(HOT_DAY, end),
         "after the reopen",
     )
 
@@ -1695,12 +1209,12 @@ def test_a_subscription_with_no_first_message_is_reopened() -> None:
         ),
     )
     rendered = render_frames(scenario)
-    assert not shows_weather(rendered.frame(half), control_of(scenario, half))
+    assert not shows_weather(rendered.frame(half))
     now = assert_holds_one(rendered.frame(after))
     assert now.id == 2, rendered.frame(after).subscriptions
     assert_shows(
-        shown_sets(rendered, scenario, after),
-        reference_sets(HOT_DAY, after),
+        graphs(rendered.frame(after)),
+        reference_graphs(HOT_DAY, after),
         "after the reopen",
     )
 
@@ -1768,18 +1282,18 @@ def test_the_fake_models_a_same_object_reconnect(tmp_path: object) -> None:
 
 
 # ---------------------------------------------------------------------------
-# The numerals
+# The rest of the dial
 # ---------------------------------------------------------------------------
 
 
-def test_the_weather_stripes_leave_the_rest_of_the_dial_as_it_was() -> None:
-    """With the weather stripes shown, the event wedges, sun markers and tick
-    marks render exactly as on the same card without a weather entity."""
+def test_the_weather_graphs_leave_the_rest_of_the_dial_as_it_was() -> None:
+    """With the graphs shown, the event wedges, sun markers and hour numbers
+    render exactly as on the same card without a weather entity."""
     frame = render_ok(DAY_SCENARIO)
     control = control_of(DAY_SCENARIO)
-    assert_shows_weather(frame, control, "a full day of forecast hours")
+    assert_shows_weather(frame, "a full day of forecast hours")
     assert sun.events_rendering(frame) == sun.events_rendering(control)
-    for cls in (rt.SUN_MARKER_CLASS, "marking"):
+    for cls in (rt.SUN_MARKER_CLASS, "hour"):
         got = [sun._serialise(e) for e in frame.root.iter() if cls in e.classes]
         want = [
             sun._serialise(e) for e in control.root.iter() if cls in e.classes
@@ -1795,7 +1309,7 @@ _STAND_IN = """
 import { LitElement, html, svg, css } from "./lit-core-3.3.3.min.js";
 class StandIn extends LitElement {
   static get properties() { return { _hass: { state: true }, now: { state: true } }; }
-  static get styles() { return css`:host { --dark: #252526; } .outer-clock { background: var(--dark); }`; }
+  static get styles() { return css`:host { --dark: #252526; } .outer-clock { background: radial-gradient(closest-side, #252526, #252526); }`; }
   setConfig(config) { this._config = config; this.data = {}; }
   set hass(hass) {
     this._hass = hass;
@@ -1845,7 +1359,7 @@ def _stand_in(tmp_path: object, resubscribe: bool = True) -> object:
     return card
 
 
-def test_the_instrument_reads_a_stand_in_cards_stripe_and_subscription(
+def test_the_instrument_reads_a_stand_in_cards_graph_and_subscription(
     tmp_path: object,
 ) -> None:
     """The instrument: a stand-in card that subscribes and paints one SVG arc
@@ -1863,19 +1377,18 @@ def test_the_instrument_reads_a_stand_in_cards_stripe_and_subscription(
     raw = rt.render(scenario, card)
     (frame,) = raw.frames
     control = rt.render(without_weather(scenario), card).frames[0]
-    profile = weather_colors(frame, control)
-    first, why = steady(profile, 0)
-    assert why == [] and [c.hex() for c in first] == ["#cc2200"]
-    second, _ = steady(profile, 1)
-    assert [c.hex() for c in second] == ["#0022cc"]
+    assert [f[0].color and f[0].color.hex() for f in graphs(frame)[:2]] == [
+        "#cc2200",
+        "#0022cc",
+    ]
     (sub,) = frame.held()
     assert sub.state == "open" and sub.current and sub.messages == 1
     assert sub.msg == SUBSCRIBE_MESSAGE
-    assert not shows_weather(control, control)
+    assert not shows_weather(control)
     missing = weather_scenario(_GOOD, calendars=(), states=())
     gone = rt.render(missing, card).frames[0]
     assert [s.state for s in gone.subscriptions] == ["failed"]
-    assert not shows_weather(gone, control)
+    assert not shows_weather(gone)
 
 
 def test_the_instrument_follows_pushes_reconnects_and_strays(
@@ -1903,19 +1416,16 @@ def test_the_instrument_follows_pushes_reconnects_and_strays(
     )  # fmt: skip
     rendered = rt.render(scenario, card)
     assert rendered.errors() == []
-    control = rt.render(without_weather(scenario), card).frames[0]
 
-    def hour0(at: str) -> list[str]:
-        return [
-            c.hex()
-            for c in steady(weather_colors(rendered.frame(at), control), 0)[0]
-        ]
+    def hour0(at: str) -> str | None:
+        color = graphs(rendered.frame(at))[0][0].color
+        return color.hex() if color else None
 
-    assert hour0(START) == ["#cc2200"]
-    assert hour0(push) == ["#0022cc"]
+    assert hour0(START) == "#cc2200"
+    assert hour0(push) == "#0022cc"
     held = rendered.frame(reconnect).held()
     # The stand-in keeps its first subscription and never asks again.
     assert [(s.connection, s.current) for s in held] == [(1, False)]
-    assert hour0(stray) == ["#cc2200"], "the stray reached the old callback"
+    assert hour0(stray) == "#cc2200", "the stray reached the old callback"
     assert rendered.subscriptions_after_disconnect == 0
     assert rendered.subscriptions[0].state == "closed"

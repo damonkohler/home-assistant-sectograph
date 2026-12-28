@@ -10,13 +10,14 @@ import subprocess
 from pathlib import Path
 
 from tests import sectograph_card_page as page
-from tests.repo import REPO_ROOT
+from tests.repo import CARD_FILE, REPO_ROOT, read
 
 
 def test_loading_the_card_shows_its_version_once() -> None:
     """The console names the version once and says nothing else. The version is
     written as the release's tag is (``v1.0.0``), and in a checkout of a
-    release it is that release's tag."""
+    release it is that release's tag. Sectograph Bold Look, criterion 15: it
+    is v1.1.0 or later, and the README names it in its addresses."""
     (loaded,) = page.visit(page.load())
     (line,) = loaded["console"]
     (version,) = re.findall(r"(?<![\w.])v\d+\.\d+\.\d+(?![\w.])", line)
@@ -28,6 +29,9 @@ def test_loading_the_card_shows_its_version_once() -> None:
         check=True,
     ).stdout.split()
     assert tags in ([], [version])
+    assert [int(n) for n in version[1:].split(".")] >= [1, 1, 0], version
+    named = re.findall(rf"/{CARD_FILE}\?v=([\w.]+)", read("README.md"))
+    assert named and set(named) == {version}, named
 
 
 def test_a_second_copy_leaves_the_first_one_working(tmp_path: Path) -> None:

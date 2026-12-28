@@ -447,54 +447,6 @@ def test_past_neighbors_stay_distinct() -> None:
 
 
 # ---------------------------------------------------------------------------
-# In-progress emphasis on the wedge, the same for every hue
-# ---------------------------------------------------------------------------
-
-
-def test_in_progress_emphasis_is_on_the_wedge_and_the_same_for_every_hue() -> (
-    None
-):
-    """Each of sixteen events is in progress in turn. The in-progress wedges
-    keep their own (different) hues, and the wedge element itself (or its
-    ``::before``/``::after``), not only its label text, carries a visual
-    declaration (a filter, shadow, outline, border, animation or stroke, or an
-    opacity at least 0.1 from every other wedge's) that every in-progress wedge
-    shares, by value or by shape with colours and numbers abstracted, and that
-    no upcoming or past wedge carries."""
-    rendered = run(SIXTEEN, (at(5), *SIXTEEN_MIDS, at(23)))
-    ordered = chronological(SIXTEEN)
-    in_progress: list[rt.Wedge] = []
-    others: list[rt.Wedge] = []
-    for frame in rendered.frames:
-        for t in ordered:
-            wedge = frame.wedge(t.event.summary)
-            if t.state_at(frame.now) == "in_progress":
-                in_progress.append(wedge)
-            else:
-                others.append(wedge)
-    assert len(in_progress) == len(ordered)
-
-    spread = max(
-        rt.hue_distance(a.rendered, b.rendered)
-        for a, b in itertools.combinations(in_progress, 2)
-    )
-    assert spread >= 30, (
-        "every in-progress wedge renders one colour family, so the "
-        "in-progress fill replaces the event's hue: "
-        f"{sorted({rt.describe_color(w.rendered) for w in in_progress})}"
-    )
-
-    progress_sigs = [w.signature() for w in in_progress]
-    other_sigs = [w.signature() for w in others]
-    emphasis = terms.emphasis_declarations(progress_sigs, other_sigs)
-    assert emphasis, (
-        "no wedge declaration is shared by every in-progress wedge and "
-        f"absent from upcoming and past ones: in progress "
-        f"{progress_sigs[0]}, other {other_sigs[0]}"
-    )
-
-
-# ---------------------------------------------------------------------------
 # Distinct from the transit wedge
 # ---------------------------------------------------------------------------
 
@@ -548,8 +500,9 @@ def test_a_travel_icon_reads_on_its_wedge_and_every_event_color_over_it() -> (
     """Sectograph Icons and Weather Graphs, criterion 3: the icon in the wedge
     of a trip that isn't past has a WCAG contrast of at least 3:1 against that
     wedge alone and against each hue sixteen events reach, painted over that
-    wedge as an upcoming, a current and a past event (a bar has an event's
-    paint). The white glow of a current event has no floor."""
+    wedge as an upcoming and a current event (a bar has an event's paint).
+    Sectograph Bold Look, criteria 11 and 12: a past event has no floor, nor
+    does a current one's white outline."""
     ratios: dict[str, list[float]] = {}
     for frame in _transit_run().frames[:-1]:
         (icon,) = travel_icons.read_icons(frame)
@@ -564,6 +517,8 @@ def test_a_travel_icon_reads_on_its_wedge_and_every_event_color_over_it() -> (
             rt.contrast(drawn, wedge.rendered)
         )
         for t in chronological(SIXTEEN):
+            if t.state_at(frame.now) == "past":
+                continue
             paint = replace(
                 frame.wedge(t.event.summary).paint, backdrop=wedge.rendered
             )
@@ -571,7 +526,7 @@ def test_a_travel_icon_reads_on_its_wedge_and_every_event_color_over_it() -> (
                 rt.contrast(drawn, paint.rendered)
             )
     lowest = {over: min(found) for over, found in ratios.items()}
-    assert set(lowest) == {"wedge", "upcoming", "in_progress", "past"}
+    assert set(lowest) == {"wedge", "upcoming", "in_progress"}
     assert {k: v for k, v in lowest.items() if v < 3} == {}, lowest
 
 
@@ -658,19 +613,9 @@ def test_continuation_marker_uses_the_event_hue_and_treatment(
 # Unchanged behaviour
 # ---------------------------------------------------------------------------
 
-ALL_DAY_BACKGROUND = "#58afe4"
 
-
-def assert_badge_unchanged(frame: rt.Frame, summaries: Sequence[str]) -> None:
-    badges = frame.all_day_badges
-    assert [b.text() for b in badges] == list(summaries)
-    for badge in badges:
-        computed = frame.cascade.computed(badge)
-        _, background = rt.background_of(computed)
-        assert background is not None
-        assert rt.parse_color(background) == rt.parse_color(ALL_DAY_BACKGROUND)
-        assert computed.value("border") == "1px solid white"
-        assert computed.value("color") == "white"
+def badges(frame: rt.Frame) -> list[str]:
+    return [badge.text() for badge in frame.all_day_badges]
 
 
 CRASHING_CARD = (
@@ -725,9 +670,9 @@ def test_no_events_renders_without_error() -> None:
         assert frame.all_day_badges == []
 
 
-def test_all_day_only_renders_badges_as_before() -> None:
+def test_all_day_events_alone_render_badges() -> None:
     """Only all-day events render without error, without event wedges, and with
-    their badges unchanged (label, background, white border and text)."""
+    a badge each."""
     calendars = (
         rt.Calendar(
             "calendar.fixture_all_day",
@@ -741,7 +686,7 @@ def test_all_day_only_renders_badges_as_before() -> None:
     assert_dial_without_console_error(rendered)
     frame = rendered.frames[0]
     assert frame.event_wedges == []
-    assert_badge_unchanged(frame, ["Fixture Holiday", "Fixture Trip"])
+    assert badges(frame) == ["Fixture Holiday", "Fixture Trip"]
 
 
 def test_hidden_all_day_events_still_render_nothing() -> None:
@@ -762,8 +707,7 @@ def test_hidden_all_day_events_still_render_nothing() -> None:
     assert frame.all_day_badges == []
 
 
-def test_all_day_badges_keep_their_rendering_beside_timed_events() -> None:
-    """An all-day event beside timed ones keeps its badge."""
+def test_an_all_day_event_beside_timed_ones_keeps_its_badge() -> None:
     calendars = (
         rt.Calendar(
             CAL_A.entity_id,
@@ -772,7 +716,7 @@ def test_all_day_badges_keep_their_rendering_beside_timed_events() -> None:
         CAL_B,
     )
     rendered = run(calendars, (at(12),))
-    assert_badge_unchanged(rendered.frames[0], ["Fixture Holiday"])
+    assert badges(rendered.frames[0]) == ["Fixture Holiday"]
 
 
 def test_timed_events_beside_all_day_events_keep_the_color_rules() -> None:

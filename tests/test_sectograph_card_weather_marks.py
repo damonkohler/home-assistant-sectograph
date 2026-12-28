@@ -1058,14 +1058,14 @@ def test_an_unavailable_weather_entity_takes_the_marks_away_and_back() -> None:
 
 
 def test_the_marks_leave_the_rest_of_the_dial_as_it_was() -> None:
-    """With the marks shown, the event wedges, sun markers and tick marks
+    """With the marks shown, the event wedges, sun markers and hour numbers
     render exactly as on the same card without a weather entity."""
     scenario = weather_tests.weather_scenario(DAY_A)
     frame = render_ok(scenario)
     assert_hours(frame, marks.MARK_HOURS, "a full day of forecast hours")
     control = weather_tests.control_of(scenario)
     assert sun.events_rendering(frame) == sun.events_rendering(control)
-    for cls in (rt.SUN_MARKER_CLASS, "marking"):
+    for cls in (rt.SUN_MARKER_CLASS, "hour"):
         got = [sun._serialise(e) for e in frame.root.iter() if cls in e.classes]
         want = [
             sun._serialise(e) for e in control.root.iter() if cls in e.classes
